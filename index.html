@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>2.5D Pixel Top-Down Shooter</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { background: #111; color: #eee; font-family: monospace; overflow: hidden; }
+    canvas { display: block; image-rendering: pixelated; }
+    #hud { position: fixed; top: 12px; left: 12px; pointer-events: none; line-height: 1.5; }
+    #terminal {
+      display: none; position: fixed; bottom: 0; left: 0; width: 100%;
+      background: rgba(0, 0, 0, 0.85); border-top: 1px solid #0f0; padding: 8px;
+    }
+    #terminal input {
+      width: 100%; background: transparent; border: none; color: #0f0;
+      font-family: monospace; font-size: 14px; outline: none;
+    }
+  </style>
+</head>
+<body>
+  <div id="hud"></div>
+  <div id="terminal"><input id="cmd" placeholder="Commands: god | refill | spawn | clear" /></div>
+  <canvas id="game"></canvas>
+
+  <script src="game.js"></script>
+</body>
+</html>
