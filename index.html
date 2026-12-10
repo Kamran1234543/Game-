@@ -10,7 +10,9 @@
     canvas { display: block; image-rendering: pixelated; }
     #hud {
       position: fixed; top: 12px; left: 12px; z-index: 1; pointer-events: none;
-      padding: 8px 10px; background: rgba(0, 0, 0, 0.55); line-height: 1.6;
+      max-width: calc(100vw - 24px); padding: 8px 10px;
+      background: rgba(0, 0, 0, 0.55); line-height: 1.6;
+      font-size: clamp(10px, 1.3vw, 14px); overflow-wrap: anywhere;
     }
     #terminal {
       display: none; position: fixed; bottom: 0; left: 0; width: 100%;
@@ -24,7 +26,7 @@
 </head>
 <body>
   <div id="hud"></div>
-  <div id="terminal"><input id="cmd" aria-label="Game command" placeholder="Commands: help | upgrade speed | upgrade damage | upgrade health | upgrade ammo" /></div>
+  <div id="terminal"><input id="cmd" aria-label="Game command" placeholder="store | buy weapon shotgun | buy nuke | buy skin furry | nuke | medkit | upgrade speed" /></div>
   <canvas id="game"></canvas>
 
   <script src="game.js"></script>

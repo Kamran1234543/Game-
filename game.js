@@ -24,12 +24,34 @@ const mouse = { x: canvas.width / 2, y: canvas.height / 2, down: false };
 let godMode = false;
 let cash = 0;
 let kills = 0;
+let level = 1;
+let levelKills = 0;
+let bossActive = false;
+let gameWon = false;
+let nukeCount = 0;
+let currentSkin = "default";
 let statusMessage = "WASD move | Mouse shoot | Space dash | R reload | Q special";
 let statusTimer = 0;
 
+const weapons = {
+  pistol: { name: "Pistol", cost: 0, owned: true, damage: 15, fireRate: 0.14, pellets: 1, spread: 0.04, speed: 600, color: "#ffd166" },
+  shotgun: { name: "Shotgun", cost: 450, owned: false, damage: 12, fireRate: 0.72, pellets: 7, spread: 0.48, speed: 520, color: "#ff9f68" },
+  machinegun: { name: "Machine Gun", cost: 900, owned: false, damage: 8, fireRate: 0.075, pellets: 1, spread: 0.1, speed: 650, color: "#f4ea73" },
+  rifle: { name: "Rifle", cost: 1400, owned: false, damage: 32, fireRate: 0.48, pellets: 1, spread: 0.015, speed: 900, color: "#d8d2ff" }
+};
+
+const skins = {
+  default: { cost: 0, owned: true, color: "#4cc9f0", style: "default" },
+  army: { cost: 250, owned: false, color: "#768c46", style: "army" },
+  furry: { cost: 500, owned: false, color: "#d89562", style: "furry" },
+  neon: { cost: 750, owned: false, color: "#d17aff", style: "neon" },
+  fox: { cost: 1000, owned: false, color: "#f08c38", style: "fox" }
+};
+
+let equippedWeapon = "pistol";
 const player = {
   x: WORLD_WIDTH / 2, y: 1145, r: 14, speed: 220,
-  hp: 100, maxHp: 100, ammo: 12, maxAmmo: 12, damage: 15,
+  hp: 100, maxHp: 100, ammo: 12, maxAmmo: 12,
   reloading: false, dashCooldown: 0, ultCharge: 100, fireTimer: 0
 };
 
@@ -209,6 +231,20 @@ function screenToWorld(x, y) {
   return { x: x + camera.x, y: y + camera.y };
 }
 
+function fireWeapon(angle, damage = weapons[equippedWeapon].damage) {
+  const weapon = weapons[equippedWeapon];
+  for (let pellet = 0; pellet < weapon.pellets; pellet++) {
+    const spread = (Math.random() - 0.5) * weapon.spread;
+    const shotAngle = angle + spread;
+    bullets.push({
+      x: player.x, y: player.y,
+      vx: Math.cos(shotAngle) * weapon.speed,
+      vy: Math.sin(shotAngle) * weapon.speed,
+      life: 1.5, damage, color: weapon.color, owner: "player"
+    });
+  }
+}
+
 window.addEventListener("keydown", (e) => {
   if (e.key === "~" || e.key === "`" || e.key === "/") {
     e.preventDefault();
@@ -233,7 +269,10 @@ window.addEventListener("keydown", (e) => {
     player.ultCharge = 0;
     for (let i = 0; i < 24; i++) {
       const angle = (Math.PI * 2 * i) / 24;
-      bullets.push({ x: player.x, y: player.y, vx: Math.cos(angle) * 520, vy: Math.sin(angle) * 520, life: 1.2 });
+      bullets.push({
+        x: player.x, y: player.y, vx: Math.cos(angle) * 520, vy: Math.sin(angle) * 520,
+        life: 1.2, damage: 35, color: "#b8f2e6", owner: "player"
+      });
     }
   }
 });
@@ -268,7 +307,9 @@ function buyUpgrade(stat) {
   cash -= cost;
   upgradeLevels[stat]++;
   if (stat === "speed") player.speed += 25;
-  if (stat === "damage") player.damage += 5;
+  if (stat === "damage") {
+    Object.values(weapons).forEach((weapon) => { weapon.damage += 5; });
+  }
   if (stat === "health") {
     player.maxHp += 20;
     player.hp = Math.min(player.maxHp, player.hp + 20);
@@ -278,6 +319,91 @@ function buyUpgrade(stat) {
     player.ammo += 4;
   }
   showMessage(`${stat} upgraded! Next cost: $${cost + 15}`);
+}
+
+function showShop() {
+  const weaponList = Object.entries(weapons)
+    .map(([id, weapon]) => `${weapon.name} ${weapon.owned ? id === equippedWeapon ? "[equipped]" : "[owned]" : `$${weapon.cost}`}`)
+    .join(" | ");
+  const skinList = Object.entries(skins)
+    .map(([id, skin]) => `${id} ${skin.owned ? id === currentSkin ? "[wearing]" : "[owned]" : `$${skin.cost}`}`)
+    .join(" | ");
+  showMessage(`Shop $${cash} | Weapons: ${weaponList} | Skins: ${skinList} | Nuke: $100000`);
+}
+
+function buyItem(item) {
+  if (item === "nuke") {
+    if (cash < 100000) {
+      showMessage("The nuke costs $100,000");
+      return;
+    }
+    cash -= 100000;
+    nukeCount++;
+    showMessage(`Nuke purchased! ${nukeCount} ready. Type "nuke" to launch it.`);
+    return;
+  }
+
+  if (Object.prototype.hasOwnProperty.call(weapons, item)) {
+    const weapon = weapons[item];
+    if (weapon.owned) {
+      equipWeapon(item);
+      showMessage(`${weapon.name} equipped`);
+      return;
+    }
+    if (cash < weapon.cost) {
+      showMessage(`${weapon.name} costs $${weapon.cost}`);
+      return;
+    }
+    cash -= weapon.cost;
+    weapon.owned = true;
+    equipWeapon(item);
+    showMessage(`${weapon.name} purchased and equipped`);
+    return;
+  }
+
+  if (Object.prototype.hasOwnProperty.call(skins, item)) {
+    const skin = skins[item];
+    if (skin.owned) {
+      currentSkin = item;
+      showMessage(`${item} skin equipped`);
+      return;
+    }
+    if (cash < skin.cost) {
+      showMessage(`${item} skin costs $${skin.cost}`);
+      return;
+    }
+    cash -= skin.cost;
+    skin.owned = true;
+    currentSkin = item;
+    showMessage(`${item} skin purchased and equipped`);
+    return;
+  }
+  showMessage('Unknown item. Type "shop" to see what is available.');
+}
+
+function equipWeapon(item) {
+  equippedWeapon = item;
+  player.maxAmmo = item === "shotgun" ? 28 : item === "machinegun" ? 120 : item === "rifle" ? 48 : 12;
+  player.ammo = player.maxAmmo;
+}
+
+function launchNuke() {
+  if (nukeCount <= 0) {
+    showMessage('No nuke in inventory. Type "buy nuke" in the shop.');
+    return;
+  }
+  nukeCount--;
+  for (let i = enemies.length - 1; i >= 0; i--) {
+    const enemy = enemies[i];
+    if (enemy.isBoss) {
+      enemy.hp -= Math.ceil(enemy.maxHp * 0.6);
+      if (enemy.hp <= 0) defeatBoss(i);
+    } else {
+      killEnemy(i);
+    }
+  }
+  explosions.push({ x: player.x, y: player.y, radius: 950, life: 1.2, duration: 1.2, nuke: true });
+  showMessage("NUKE! All regular enemies eliminated; bosses take heavy damage.");
 }
 
 cmdInput.addEventListener("keydown", (e) => {
@@ -293,14 +419,23 @@ cmdInput.addEventListener("keydown", (e) => {
   } else if (command === "spawn") spawnEnemy();
   else if (command === "clear") enemies.length = 0;
   else if (command === "upgrade") buyUpgrade(parts[1]);
-  else if (command === "help") showMessage("Commands: god, refill, spawn, clear, upgrade speed|damage|health|ammo");
+  else if (command === "shop" || command === "store") showShop();
+  else if (command === "buy") {
+    const item = parts[1] === "skin" || parts[1] === "weapon" ? parts[2] : parts[1];
+    buyItem(item);
+  }
+  else if (command === "equip" && parts[1] === "skin") buyItem(parts[2]);
+  else if (command === "nuke") launchNuke();
+  else if (command === "medkit") buyMedkit();
+  else if (command === "level" && godMode) advanceLevel();
+  else if (command === "help") showMessage('Commands: shop, buy <item> (or buy weapon/skin <item>), medkit, nuke, upgrade <stat>');
   else if (command) showMessage("Unknown command. Type help for commands.");
   cmdInput.value = "";
   term.style.display = "none";
 });
 
 function spawnEnemy() {
-  if (enemies.length >= 14) return;
+  if (gameWon || bossActive || enemies.length >= 14) return;
   let x = player.x;
   let y = player.y;
   for (let attempt = 0; attempt < 40; attempt++) {
@@ -312,10 +447,84 @@ function spawnEnemy() {
   }
   if (blockedAt(x, y, 16)) return;
   enemies.push({
-    x, y, r: 14, hp: 30, speed: 85 + Math.random() * 30,
+    x, y, r: 14, hp: 30 + level * 5, speed: 85 + Math.random() * 30 + Math.min(level, 30) * 1.5,
+    damage: 25 + Math.min(level, 50),
     angle: Math.random() * Math.PI * 2, patrolTimer: 1 + Math.random() * 2,
     alertTimer: 0, targetX: x, targetY: y
   });
+}
+
+function spawnBoss() {
+  let x = player.x;
+  let y = player.y;
+  for (let attempt = 0; attempt < 50; attempt++) {
+    const angle = Math.random() * Math.PI * 2;
+    const distance = 520 + Math.random() * 180;
+    x = Math.max(50, Math.min(WORLD_WIDTH - 50, player.x + Math.cos(angle) * distance));
+    y = Math.max(50, Math.min(WORLD_HEIGHT - 50, player.y + Math.sin(angle) * distance));
+    if (!blockedAt(x, y, 34)) break;
+  }
+  if (blockedAt(x, y, 34)) {
+    showMessage(`Level ${level} boss is near, but couldn't find a clear spawn spot.`);
+    return;
+  }
+  const finalBoss = level === 101;
+  const maxHp = (finalBoss ? 5200 : 1400 + level * 55);
+  enemies.push({
+    x, y, r: finalBoss ? 34 : 27, hp: maxHp, maxHp,
+    speed: finalBoss ? 118 : 76 + level * 0.35,
+    damage: finalBoss ? 55 : 35 + level,
+    isBoss: true, finalBoss, angle: Math.atan2(player.y - y, player.x - x),
+    patrolTimer: 1, alertTimer: 0, targetX: player.x, targetY: player.y,
+    attackTimer: 2
+  });
+  bossActive = true;
+  showMessage(finalBoss ? "FINAL BOSS: The Townbreaker has arrived!" : `LEVEL ${level} BOSS! Defeat it to continue.`);
+}
+
+function advanceLevel() {
+  level++;
+  levelKills = 0;
+  enemies.forEach((enemy) => {
+    if (!enemy.isBoss) {
+      enemy.hp = Math.ceil(enemy.hp * 1.15);
+      enemy.speed += 3;
+      enemy.damage += 2;
+    }
+  });
+  showMessage(`Level ${level}! Enemies are stronger.`);
+  if ([25, 50, 75, 101].includes(level)) spawnBoss();
+}
+
+function defeatBoss(index) {
+  const boss = enemies[index];
+  if (!boss || !boss.isBoss) return;
+  enemies.splice(index, 1);
+  bossActive = false;
+  const reward = boss.finalBoss ? 25000 : 1000 + level * 50;
+  cash += reward;
+  kills++;
+  player.ultCharge = 100;
+  showMessage(`${boss.finalBoss ? "Final boss defeated" : "Boss defeated"}! +$${reward}`);
+  if (boss.finalBoss) {
+    gameWon = true;
+    statusMessage = `TOWN SAVED! Final boss defeated at level ${level}.`;
+    statusTimer = 30;
+  }
+}
+
+function buyMedkit() {
+  if (cash < 5) {
+    showMessage("A medkit costs $5");
+    return;
+  }
+  if (player.hp >= player.maxHp) {
+    showMessage("Your health is already full.");
+    return;
+  }
+  cash -= 5;
+  player.hp = Math.min(player.maxHp, player.hp + 40);
+  showMessage("Medkit used: +40 health for $5");
 }
 
 function spawnCrate() {
@@ -326,7 +535,11 @@ function spawnCrate() {
     const y = building.y + 30 + Math.random() * (building.height - 60);
     if (hitsWall(x, y, 15)) continue;
     const roll = Math.random();
-    const type = roll < 0.45 ? "ammo" : roll < 0.85 ? "cash" : "bomb";
+    const type = roll < 0.35 ? "ammo"
+      : roll < 0.65 ? "cash"
+      : roll < 0.82 ? "bomb"
+      : roll < 0.92 ? "medkit"
+      : "cash";
     crates.push({ x, y, r: 13, type, buildingType: building.type });
     return;
   }
@@ -349,12 +562,23 @@ function lineBlocked(x1, y1, x2, y2) {
 }
 
 function killEnemy(index) {
+  const enemy = enemies[index];
+  if (!enemy) return;
+  if (enemy.isBoss) {
+    defeatBoss(index);
+    return;
+  }
   enemies.splice(index, 1);
   kills++;
-  const bounty = 12 + Math.floor(Math.random() * 9);
+  const bounty = 12 + Math.floor(Math.random() * 9) + Math.min(level, 50) * 2;
   cash += bounty;
+  levelKills++;
   player.ultCharge = Math.min(100, player.ultCharge + 10);
-  showMessage(`Enemy defeated: +$${bounty} bounty | ${kills} total kills`);
+  if (levelKills >= 5 && level < 101) {
+    advanceLevel();
+  } else {
+    showMessage(`Enemy defeated: +$${bounty} bounty | ${kills} total kills`);
+  }
 }
 
 function detonateCrate(crate) {
@@ -453,7 +677,7 @@ function drawTown() {
 }
 
 function drawCrate(crate) {
-  const colors = { ammo: "#4cc9f0", cash: "#8ac926", bomb: "#ff7b00" };
+  const colors = { ammo: "#4cc9f0", cash: "#8ac926", bomb: "#ff7b00", medkit: "#f4f1de" };
   ctx.fillStyle = "rgba(0,0,0,0.25)";
   ctx.fillRect(crate.x - crate.r + 3, crate.y - crate.r + 4, crate.r * 2, crate.r * 2);
   ctx.fillStyle = colors[crate.type];
@@ -461,15 +685,15 @@ function drawCrate(crate) {
   ctx.strokeStyle = "#27251f";
   ctx.lineWidth = 2;
   ctx.strokeRect(crate.x - crate.r, crate.y - crate.r, crate.r * 2, crate.r * 2);
-  ctx.fillStyle = "#171914";
+  ctx.fillStyle = crate.type === "medkit" ? "#d83a4e" : "#171914";
   ctx.font = "bold 15px monospace";
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.fillText(crate.type === "ammo" ? "A" : crate.type === "cash" ? "$" : "!", crate.x, crate.y);
+  ctx.fillText(crate.type === "ammo" ? "A" : crate.type === "cash" ? "$" : crate.type === "medkit" ? "+" : "!", crate.x, crate.y);
 }
 
 function spawnTimerDelay() {
-  return 5.5 + Math.random() * 1.5;
+  return Math.max(2.4, 5.5 - (level - 1) * 0.06) + Math.random() * 1.5;
 }
 
 let spawnTimer = 2;
@@ -497,9 +721,9 @@ function loop(now) {
   const aim = screenToWorld(mouse.x, mouse.y);
   if (mouse.down && player.fireTimer <= 0 && player.ammo > 0 && !player.reloading) {
     const angle = Math.atan2(aim.y - player.y, aim.x - player.x);
-    bullets.push({ x: player.x, y: player.y, vx: Math.cos(angle) * 600, vy: Math.sin(angle) * 600, life: 1.5 });
+    fireWeapon(angle);
     player.ammo--;
-    player.fireTimer = 0.14;
+    player.fireTimer = weapons[equippedWeapon].fireRate;
   }
 
   spawnTimer -= dt;
@@ -529,6 +753,23 @@ function loop(now) {
   for (let i = crates.length - 1; i >= 0; i--) {
     const crate = crates[i];
     if (Math.hypot(player.x - crate.x, player.y - crate.y) > player.r + crate.r) continue;
+    if (crate.type === "medkit") {
+      if (cash < 5) {
+        if (!crate.deniedMessage) showMessage("Medkit crate costs $5. Collect cash first.");
+        crate.deniedMessage = true;
+        continue;
+      }
+      if (player.hp >= player.maxHp) {
+        if (!crate.deniedMessage) showMessage("Medkit crate costs $5; your health is full.");
+        crate.deniedMessage = true;
+        continue;
+      }
+      cash -= 5;
+      player.hp = Math.min(player.maxHp, player.hp + 40);
+      crates.splice(i, 1);
+      showMessage("Medkit crate: +40 health for $5");
+      continue;
+    }
     crates.splice(i, 1);
     if (crate.type === "ammo") {
       const gained = Math.min(8, player.maxAmmo - player.ammo);
@@ -547,7 +788,7 @@ function loop(now) {
     const enemy = enemies[i];
     const distance = Math.hypot(player.x - enemy.x, player.y - enemy.y);
     const toPlayer = Math.atan2(player.y - enemy.y, player.x - enemy.x);
-    const canSeePlayer = distance <= visionRange &&
+    const canSeePlayer = (enemy.isBoss || distance <= visionRange) &&
       Math.abs(angleDifference(toPlayer, enemy.angle)) <= visionHalfAngle &&
       !lineBlocked(enemy.x, enemy.y, player.x, player.y);
 
@@ -577,20 +818,50 @@ function loop(now) {
     }
     moveActor(enemy, Math.cos(moveAngle) * moveSpeed * dt, Math.sin(moveAngle) * moveSpeed * dt);
 
+    if (enemy.isBoss) {
+      enemy.attackTimer -= dt;
+      if (enemy.attackTimer <= 0 && distance < 680) {
+        const shotAngle = Math.atan2(player.y - enemy.y, player.x - enemy.x);
+        const projectileCount = enemy.finalBoss ? 5 : 3;
+        for (let shot = 0; shot < projectileCount; shot++) {
+          const spread = (shot - (projectileCount - 1) / 2) * 0.18;
+          const angle = shotAngle + spread;
+          bullets.push({
+            x: enemy.x, y: enemy.y,
+            vx: Math.cos(angle) * (enemy.finalBoss ? 320 : 260),
+            vy: Math.sin(angle) * (enemy.finalBoss ? 320 : 260),
+            life: 2.2, damage: enemy.finalBoss ? 20 : 12, color: "#ff4561", owner: "enemy"
+          });
+        }
+        enemy.attackTimer = enemy.finalBoss ? 1.05 : 1.65;
+      }
+    }
+
     if (distance < player.r + enemy.r && !godMode) {
-      player.hp = Math.max(0, player.hp - 25 * dt);
+      player.hp = Math.max(0, player.hp - enemy.damage * dt);
     }
 
     for (let j = bullets.length - 1; j >= 0; j--) {
       const bullet = bullets[j];
+      if (bullet.owner === "enemy") continue;
       if (Math.hypot(bullet.x - enemy.x, bullet.y - enemy.y) < enemy.r + 4) {
-        enemy.hp -= player.damage;
+        enemy.hp -= bullet.damage;
         bullets.splice(j, 1);
         if (enemy.hp <= 0) {
-          killEnemy(i);
+          if (enemy.isBoss) defeatBoss(i);
+          else killEnemy(i);
           break;
         }
       }
+    }
+  }
+
+  for (let i = bullets.length - 1; i >= 0; i--) {
+    const bullet = bullets[i];
+    if (bullet.owner !== "enemy") continue;
+    if (Math.hypot(bullet.x - player.x, bullet.y - player.y) < player.r + 4) {
+      if (!godMode) player.hp = Math.max(0, player.hp - bullet.damage);
+      bullets.splice(i, 1);
     }
   }
 
@@ -616,29 +887,74 @@ function loop(now) {
     ctx.fill();
     ctx.fillStyle = "rgba(0,0,0,0.4)";
     ctx.fillRect(enemy.x - enemy.r + 4, enemy.y - enemy.r + 6, enemy.r * 2, enemy.r * 2);
-    ctx.fillStyle = enemy.alertTimer > 0 ? "#ff725e" : "#e04f5f";
+    ctx.fillStyle = enemy.isBoss ? enemy.finalBoss ? "#7a286d" : "#a32d39"
+      : enemy.alertTimer > 0 ? "#ff725e" : "#e04f5f";
     ctx.fillRect(enemy.x - enemy.r, enemy.y - enemy.r, enemy.r * 2, enemy.r * 2);
+    if (enemy.isBoss) {
+      ctx.strokeStyle = enemy.finalBoss ? "#ffd166" : "#ff9f68";
+      ctx.lineWidth = 4;
+      ctx.strokeRect(enemy.x - enemy.r, enemy.y - enemy.r, enemy.r * 2, enemy.r * 2);
+      ctx.fillStyle = "#171717";
+      ctx.fillRect(enemy.x - 42, enemy.y - enemy.r - 14, 84, 7);
+      ctx.fillStyle = enemy.finalBoss ? "#ffd166" : "#ff5d5d";
+      ctx.fillRect(enemy.x - 41, enemy.y - enemy.r - 13, 82 * Math.max(0, enemy.hp / enemy.maxHp), 5);
+      ctx.fillStyle = "#fff";
+      ctx.font = "bold 11px monospace";
+      ctx.textAlign = "center";
+      ctx.fillText(enemy.finalBoss ? "TOWNBREAKER" : `BOSS - LEVEL ${level}`, enemy.x, enemy.y - enemy.r - 23);
+    }
   });
 
   explosions.forEach((explosion) => {
     ctx.beginPath();
-    ctx.arc(explosion.x, explosion.y, explosion.radius * (1 - explosion.life / 0.35), 0, Math.PI * 2);
-    ctx.fillStyle = "rgba(255, 123, 0, 0.35)";
+    ctx.arc(explosion.x, explosion.y, explosion.radius * (1 - explosion.life / (explosion.duration || 0.35)), 0, Math.PI * 2);
+    ctx.fillStyle = explosion.nuke ? "rgba(255, 245, 120, 0.48)" : "rgba(255, 123, 0, 0.35)";
     ctx.fill();
   });
 
+  const skin = skins[currentSkin];
   ctx.fillStyle = "rgba(0,0,0,0.45)";
   ctx.fillRect(player.x - player.r + 4, player.y - player.r + 6, player.r * 2, player.r * 2);
-  ctx.fillStyle = "#4cc9f0";
+  if (skin.style === "furry" || skin.style === "fox") {
+    ctx.fillStyle = skin.color;
+    ctx.beginPath();
+    ctx.moveTo(player.x - 11, player.y - 7);
+    ctx.lineTo(player.x - 12, player.y - 23);
+    ctx.lineTo(player.x - 2, player.y - 13);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(player.x + 11, player.y - 7);
+    ctx.lineTo(player.x + 12, player.y - 23);
+    ctx.lineTo(player.x + 2, player.y - 13);
+    ctx.closePath();
+    ctx.fill();
+    if (skin.style === "fox") {
+      ctx.fillStyle = "#f4d6a0";
+      ctx.fillRect(player.x - 9, player.y + 2, 18, 7);
+    }
+  }
+  ctx.fillStyle = skin.color;
   ctx.fillRect(player.x - player.r, player.y - player.r, player.r * 2, player.r * 2);
-  ctx.fillStyle = "#ffd166";
-  bullets.forEach((bullet) => ctx.fillRect(bullet.x - 3, bullet.y - 3, 6, 6));
+  if (skin.style === "army") {
+    ctx.fillStyle = "#34452b";
+    ctx.fillRect(player.x - player.r, player.y - player.r - 3, player.r * 2, 7);
+  } else if (skin.style === "neon") {
+    ctx.strokeStyle = "#f4a8ff";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(player.x - player.r, player.y - player.r, player.r * 2, player.r * 2);
+  }
+  bullets.forEach((bullet) => {
+    ctx.fillStyle = bullet.color || "#ffd166";
+    const size = bullet.owner === "enemy" ? 7 : 5;
+    ctx.fillRect(bullet.x - size / 2, bullet.y - size / 2, size, size);
+  });
   ctx.restore();
 
-  const message = statusTimer > 0
+  const message = gameWon ? statusMessage : statusTimer > 0
     ? statusMessage
-    : "WASD move | Mouse shoot | Space dash | R reload | Q special | ~ upgrades";
-  hud.innerHTML = `HP: ${Math.ceil(player.hp)}/${player.maxHp} | AMMO: ${player.reloading ? "RELOADING..." : player.ammo + "/" + player.maxAmmo} | ULT [Q]: ${player.ultCharge}% | CASH: $${cash} | KILLS: ${kills}<br>${message}`;
+    : 'WASD move | Mouse shoot | Space dash | R reload | Q special | ~ store';
+  hud.innerHTML = `LVL: ${level} (${levelKills}/5) | HP: ${Math.ceil(player.hp)}/${player.maxHp} | ${weapons[equippedWeapon].name}: ${player.reloading ? "RELOADING..." : player.ammo + "/" + player.maxAmmo} | ULT [Q]: ${player.ultCharge}% | CASH: $${cash} | KILLS: ${kills} | NUKES: ${nukeCount} | SKIN: ${currentSkin}<br>${message}`;
   requestAnimationFrame(loop);
 }
 
