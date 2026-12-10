@@ -43,11 +43,19 @@ let statusMessage = "WASD move | Mouse shoot | Space dash | R reload | Q special
 let statusTimer = 0;
 
 const weapons = {
-  pistol: { name: "Pistol", cost: 0, owned: true, damage: 15, fireRate: 0.14, pellets: 1, spread: 0.04, speed: 600, color: "#ffd166" },
-  shotgun: { name: "Shotgun", cost: 450, owned: false, damage: 12, fireRate: 0.72, pellets: 7, spread: 0.48, speed: 520, color: "#ff9f68" },
-  machinegun: { name: "Machine Gun", cost: 900, owned: false, damage: 8, fireRate: 0.075, pellets: 1, spread: 0.1, speed: 650, color: "#f4ea73" },
-  rifle: { name: "Rifle", cost: 1400, owned: false, damage: 32, fireRate: 0.48, pellets: 1, spread: 0.015, speed: 900, color: "#d8d2ff" }
+  pistol: { name: "Pistol", cost: 0, owned: true, damage: 15, fireRate: 0.14, pellets: 1, spread: 0.04, speed: 600, color: "#ffd166", ammoType: "pistol", magazineSize: 12, magazine: 12, reloading: false },
+  shotgun: { name: "Shotgun", cost: 450, owned: false, damage: 12, fireRate: 0.72, pellets: 7, spread: 0.48, speed: 520, color: "#ff9f68", ammoType: "shells", magazineSize: 28, magazine: 0, reloading: false },
+  machinegun: { name: "Machine Gun", cost: 900, owned: false, damage: 8, fireRate: 0.075, pellets: 1, spread: 0.1, speed: 650, color: "#f4ea73", ammoType: "smg", magazineSize: 120, magazine: 0, reloading: false },
+  rifle: { name: "Rifle", cost: 1400, owned: false, damage: 32, fireRate: 0.48, pellets: 1, spread: 0.015, speed: 900, color: "#d8d2ff", ammoType: "rifle", magazineSize: 48, magazine: 0, reloading: false }
 };
+
+const ammoCatalog = {
+  pistol: { name: "Pistol Ammo", weapon: "Pistol", packSize: 48, cost: 25 },
+  shells: { name: "Shotgun Shells", weapon: "Shotgun", packSize: 28, cost: 35 },
+  smg: { name: "SMG Ammo", weapon: "Machine Gun", packSize: 120, cost: 40 },
+  rifle: { name: "Rifle Ammo", weapon: "Rifle", packSize: 48, cost: 35 }
+};
+const ammoInventory = { pistol: 48, shells: 0, smg: 0, rifle: 0 };
 
 const skins = {
   default: { cost: 0, owned: true, color: "#4cc9f0", style: "default", perk: "No bonus" },
@@ -295,10 +303,7 @@ window.addEventListener("keydown", (e) => {
     moveActor(player, Math.cos(angle) * 90, Math.sin(angle) * 90);
     player.dashCooldown = 1.5;
   }
-  if (e.key.toLowerCase() === "r" && !player.reloading && player.ammo < player.maxAmmo) {
-    player.reloading = true;
-    setTimeout(() => { player.ammo = player.maxAmmo; player.reloading = false; }, 900);
-  }
+  if (e.key.toLowerCase() === "r") reloadWeapon();
   if (e.key.toLowerCase() === "q" && player.ultCharge >= 100) {
     player.ultCharge = 0;
     for (let i = 0; i < 24; i++) {
@@ -355,6 +360,7 @@ function buyUpgrade(stat) {
   if (stat === "ammo") {
     player.maxAmmo += 4;
     player.ammo += 4;
+    weapons[equippedWeapon].magazine = player.ammo;
   }
   showMessage(`${stat} upgraded! Next cost: $${cost + 15}`);
 }
@@ -362,6 +368,38 @@ function buyUpgrade(stat) {
 function upgradeCost(stat) {
   const costs = { speed: 25, damage: 30, health: 25, ammo: 20 };
   return costs[stat] + upgradeLevels[stat] * 15;
+}
+
+function weaponMagazineCapacity(weapon) {
+  return weapon.magazineSize + upgradeLevels.ammo * 4;
+}
+
+function reloadWeapon() {
+  const weapon = weapons[equippedWeapon];
+  const capacity = weaponMagazineCapacity(weapon);
+  if (weapon.reloading || weapon.magazine >= capacity) return;
+  if (ammoInventory[weapon.ammoType] <= 0) {
+    showMessage(`No ${ammoCatalog[weapon.ammoType].name.toLowerCase()} in reserve. Buy ammo in the shop.`);
+    return;
+  }
+
+  weapon.reloading = true;
+  player.reloading = true;
+  const weaponId = equippedWeapon;
+  setTimeout(() => {
+    const reloadingWeapon = weapons[weaponId];
+    const missing = weaponMagazineCapacity(reloadingWeapon) - reloadingWeapon.magazine;
+    const loaded = Math.min(missing, ammoInventory[reloadingWeapon.ammoType]);
+    ammoInventory[reloadingWeapon.ammoType] -= loaded;
+    reloadingWeapon.magazine += loaded;
+    reloadingWeapon.reloading = false;
+    if (equippedWeapon === weaponId) {
+      player.ammo = reloadingWeapon.magazine;
+      player.maxAmmo = weaponMagazineCapacity(reloadingWeapon);
+      player.reloading = false;
+      showMessage(`${ammoCatalog[reloadingWeapon.ammoType].name} reloaded: +${loaded}`);
+    }
+  }, 900);
 }
 
 function showShop() {
@@ -381,6 +419,7 @@ function openShop() {
 function closeShop() {
   shopOpen = false;
   shopPanel.hidden = true;
+  mouse.down = false;
   document.getElementById("shop-open").focus();
 }
 
@@ -394,7 +433,7 @@ function renderShop(category) {
   const entries = category === "guns"
     ? Object.entries(weapons).map(([id, weapon]) => ({
       action: "weapon", id, name: weapon.name,
-      description: `Damage ${weapon.damage} | Fire interval ${weapon.fireRate.toFixed(2)}s | ${weapon.pellets} projectile${weapon.pellets === 1 ? "" : "s"}`,
+      description: `Damage ${weapon.damage} | Fire interval ${weapon.fireRate.toFixed(2)}s | ${weapon.pellets} projectile${weapon.pellets === 1 ? "" : "s"} | ${ammoCatalog[weapon.ammoType].name}`,
       cost: weapon.cost
     }))
     : category === "skins"
@@ -402,11 +441,17 @@ function renderShop(category) {
         action: "skin", id, name: `${id[0].toUpperCase()}${id.slice(1)} Skin`,
         description: skin.perk, cost: skin.cost
       }))
-      : [
+      : category === "ammo"
+        ? Object.entries(ammoCatalog).map(([id, ammo]) => ({
+          action: "ammo", id, name: ammo.name,
+          description: `${ammo.packSize} rounds for ${ammo.weapon} | Reserve: ${ammoInventory[id]}`,
+          cost: ammo.cost
+        }))
+        : [
         { action: "upgrade", id: "speed", name: "Speed Upgrade", description: "Move faster around the map.", cost: upgradeCost("speed") },
         { action: "upgrade", id: "damage", name: "Damage Upgrade", description: "Increase damage for every weapon.", cost: upgradeCost("damage") },
         { action: "upgrade", id: "health", name: "Health Upgrade", description: "Increase maximum health and restore some health.", cost: upgradeCost("health") },
-        { action: "upgrade", id: "ammo", name: "Ammo Upgrade", description: "Increase your magazine capacity.", cost: upgradeCost("ammo") },
+        { action: "upgrade", id: "ammo", name: "Magazine Upgrade", description: "Increase each weapon's magazine capacity.", cost: upgradeCost("ammo") },
         { action: "medkit", id: "medkit", name: "Medkit", description: "Restore up to 40 health immediately.", cost: 5 },
         { action: "nuke", id: "nuke", name: "Nuke", description: "Eliminate regular enemies; bosses take heavy damage.", cost: 100000 },
         { action: "keys", id: "keys", name: "Hire Keys Fighter", description: "A fighter follows and protects you. Wages: $20 per minute.", cost: 300 }
@@ -442,6 +487,7 @@ function shopActionState(action, item) {
     return { label: `Buy - $${skin.cost}`, cost: skin.cost };
   }
   if (action === "upgrade") return { label: `Upgrade - $${upgradeCost(item)}`, cost: upgradeCost(item) };
+  if (action === "ammo") return { label: `Buy ${ammoCatalog[item].packSize} - $${ammoCatalog[item].cost}`, cost: ammoCatalog[item].cost };
   if (action === "medkit") {
     const fullHealth = player.hp >= player.maxHp;
     return { label: fullHealth ? "Health Full" : "Heal +40 - $5", cost: 5, disabled: fullHealth };
@@ -454,10 +500,25 @@ function shopActionState(action, item) {
   };
 }
 
+function buyAmmo(ammoType) {
+  const ammo = ammoCatalog[ammoType];
+  if (!ammo) {
+    showMessage("Ammo options: pistol, shells, smg, rifle");
+    return;
+  }
+  if (cash < ammo.cost) {
+    showMessage(`${ammo.name} costs $${ammo.cost}`);
+    return;
+  }
+  cash -= ammo.cost;
+  ammoInventory[ammoType] += ammo.packSize;
+  showMessage(`Bought ${ammo.packSize} ${ammo.name.toLowerCase()}. Reserve: ${ammoInventory[ammoType]}`);
+}
+
 function updateShopState() {
   if (!shopOpen) return;
   shopCash.textContent = `Cash: $${cash}`;
-  shopInventory.textContent = `Weapons: ${Object.values(weapons).filter((weapon) => weapon.owned).length} | Nukes: ${nukeCount} | Keys: ${keysTeam.length}/3`;
+  shopInventory.textContent = `Weapons: ${Object.values(weapons).filter((weapon) => weapon.owned).length} | Ammo: Pistol ${ammoInventory.pistol}, Shells ${ammoInventory.shells}, SMG ${ammoInventory.smg}, Rifle ${ammoInventory.rifle} | Nukes: ${nukeCount} | Keys: ${keysTeam.length}/3`;
   shopItems.querySelectorAll(".shop-action").forEach((button) => {
     const state = shopActionState(button.dataset.action, button.dataset.item);
     button.textContent = state.label;
@@ -479,6 +540,7 @@ shopItems.addEventListener("click", (event) => {
   const { action, item } = button.dataset;
   if (action === "weapon" || action === "skin") buyItem(item);
   else if (action === "upgrade") buyUpgrade(item);
+  else if (action === "ammo") buyAmmo(item);
   else if (action === "medkit") buyMedkit();
   else if (action === "nuke") buyItem("nuke");
   else if (action === "keys") hireKeys();
@@ -590,6 +652,7 @@ function buyItem(item) {
     }
     cash -= weapon.cost;
     weapon.owned = true;
+    weapon.magazine = weaponMagazineCapacity(weapon);
     equipWeapon(item);
     showMessage(`${weapon.name} purchased and equipped`);
     return;
@@ -617,8 +680,10 @@ function buyItem(item) {
 
 function equipWeapon(item) {
   equippedWeapon = item;
-  player.maxAmmo = item === "shotgun" ? 28 : item === "machinegun" ? 120 : item === "rifle" ? 48 : 12;
-  player.ammo = player.maxAmmo;
+  const weapon = weapons[item];
+  player.maxAmmo = weaponMagazineCapacity(weapon);
+  player.ammo = weapon.magazine;
+  player.reloading = weapon.reloading;
 }
 
 function launchNuke() {
@@ -649,6 +714,7 @@ cmdInput.addEventListener("keydown", (e) => {
   else if (command === "refill") {
     player.hp = player.maxHp;
     player.ammo = player.maxAmmo;
+    weapons[equippedWeapon].magazine = player.ammo;
     player.ultCharge = 100;
     showMessage("Health, ammo, and special refilled");
   } else if (command === "spawn") spawnEnemy();
@@ -656,15 +722,18 @@ cmdInput.addEventListener("keydown", (e) => {
   else if (command === "upgrade") buyUpgrade(parts[1]);
   else if (command === "shop" || command === "store") showShop();
   else if (command === "buy") {
-    const item = parts[1] === "skin" || parts[1] === "weapon" ? parts[2] : parts[1];
-    buyItem(item);
+    if (parts[1] === "ammo") buyAmmo(parts[2]);
+    else {
+      const item = parts[1] === "skin" || parts[1] === "weapon" ? parts[2] : parts[1];
+      buyItem(item);
+    }
   }
   else if (command === "hire" && (parts[1] === "keys" || parts[1] === "key")) hireKeys();
   else if (command === "equip" && parts[1] === "skin") buyItem(parts[2]);
   else if (command === "nuke") launchNuke();
   else if (command === "medkit") buyMedkit();
   else if (command === "level" && godMode) advanceLevel();
-  else if (command === "help") showMessage('Commands: store, buy <item>, buy weapon/skin <item>, hire keys, medkit, nuke, upgrade <stat>');
+  else if (command === "help") showMessage('Commands: store, buy <item>, buy weapon/skin <item>, buy ammo <type>, hire keys, medkit, nuke, upgrade <stat>');
   else if (command) showMessage("Unknown command. Type help for commands.");
   cmdInput.value = "";
   term.style.display = "none";
@@ -1031,6 +1100,7 @@ function loop(now) {
     const angle = Math.atan2(aim.y - player.y, aim.x - player.x);
     fireWeapon(angle);
     player.ammo--;
+    weapons[equippedWeapon].magazine = player.ammo;
     player.fireTimer = weapons[equippedWeapon].fireRate * (currentSkin === "neon" ? 0.8 : 1);
   }
 
@@ -1080,9 +1150,10 @@ function loop(now) {
     }
     crates.splice(i, 1);
     if (crate.type === "ammo") {
-      const gained = Math.min(8, player.maxAmmo - player.ammo);
-      player.ammo += gained;
-      showMessage(gained ? `Ammo crate: +${gained} rounds` : "Ammo crate found, but your ammo is full");
+      const ammoType = weapons[equippedWeapon].ammoType;
+      const gained = 12;
+      ammoInventory[ammoType] += gained;
+      showMessage(`Ammo crate: +${gained} ${ammoCatalog[ammoType].name.toLowerCase()} to reserve`);
     } else if (crate.type === "cash") {
       const found = 10 + Math.floor(Math.random() * 21);
       cash += found;
@@ -1287,7 +1358,9 @@ function loop(now) {
     ? statusMessage
     : 'WASD move | Mouse shoot | Space dash | R reload | Q special | ~ store';
   const mapName = mapId === 0 ? "Greenvale" : "Ashfall Wastes";
-  hud.innerHTML = `${mapName} | LVL: ${level} (${levelKills}/5) | HP: ${Math.ceil(player.hp)}/${player.maxHp} | ${weapons[equippedWeapon].name}: ${player.reloading ? "RELOADING..." : player.ammo + "/" + player.maxAmmo} | ULT [Q]: ${player.ultCharge}% | CASH: $${cash} | KILLS: ${kills} | KEYS: ${keysTeam.length} | NUKES: ${nukeCount} | SKIN: ${currentSkin}<br>${message}`;
+  const activeWeapon = weapons[equippedWeapon];
+  const ammoStatus = player.reloading ? "RELOADING..." : `${player.ammo}/${player.maxAmmo} | reserve ${ammoInventory[activeWeapon.ammoType]}`;
+  hud.innerHTML = `${mapName} | LVL: ${level} (${levelKills}/5) | HP: ${Math.ceil(player.hp)}/${player.maxHp} | ${activeWeapon.name}: ${ammoStatus} | ULT [Q]: ${player.ultCharge}% | CASH: $${cash} | KILLS: ${kills} | KEYS: ${keysTeam.length} | NUKES: ${nukeCount} | SKIN: ${currentSkin}<br>${message}`;
   updateShopState();
   requestAnimationFrame(loop);
 }
