@@ -22,10 +22,87 @@
       width: 100%; background: transparent; border: none; color: #0f0;
       font-family: monospace; font-size: 14px; outline: none;
     }
+    button { font: inherit; }
+    #shop-open {
+      position: fixed; right: 16px; bottom: 16px; z-index: 2;
+      padding: 10px 16px; border: 1px solid #9de77c; border-radius: 6px;
+      background: #1d3924; color: #eaffdf; cursor: pointer;
+    }
+    #shop-panel {
+      position: fixed; inset: 0; z-index: 5; display: grid; place-items: center;
+      padding: 16px; background: rgba(0, 0, 0, 0.72);
+    }
+    #shop-panel[hidden] { display: none; }
+    .shop-window {
+      width: min(760px, 100%); max-height: min(680px, 100%);
+      display: flex; flex-direction: column; border: 1px solid #62875c;
+      border-radius: 10px; background: #151b17; color: #eaf3e9;
+      box-shadow: 0 16px 70px #000; overflow: hidden;
+    }
+    .shop-header, .shop-footer {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 12px; padding: 14px 18px; background: #202a22;
+    }
+    .shop-header h1 { font-size: 20px; }
+    .shop-header p, .shop-footer { color: #bed0bd; font-size: 13px; }
+    .shop-close, .shop-tab, .shop-action {
+      border: 1px solid #536a56; border-radius: 5px;
+      background: #29362c; color: #f0fff0; cursor: pointer;
+    }
+    .shop-close { padding: 7px 11px; }
+    .shop-tabs { display: flex; gap: 8px; padding: 12px 18px 0; }
+    .shop-tab { padding: 8px 13px; }
+    .shop-tab[aria-selected="true"] { border-color: #9de77c; background: #365638; }
+    #shop-items {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 10px; padding: 16px 18px; overflow-y: auto;
+    }
+    .shop-card {
+      display: flex; flex-direction: column; align-items: flex-start;
+      gap: 9px; min-height: 132px; padding: 13px;
+      border: 1px solid #35443a; border-radius: 7px; background: #1c241f;
+    }
+    .shop-card h2 { font-size: 15px; }
+    .shop-card p { color: #bdc9bf; font-size: 12px; line-height: 1.5; }
+    .shop-card .shop-action { margin-top: auto; padding: 7px 11px; }
+    .shop-action:hover:not(:disabled), .shop-close:hover, .shop-tab:hover, #shop-open:hover {
+      filter: brightness(1.2);
+    }
+    .shop-action:disabled { cursor: not-allowed; opacity: 0.5; }
+    .shop-footer { justify-content: flex-start; flex-wrap: wrap; }
+    @media (max-width: 480px) {
+      .shop-header { align-items: flex-start; }
+      .shop-header h1 { font-size: 17px; }
+      .shop-tabs { padding-inline: 12px; }
+      .shop-tab { flex: 1; padding-inline: 7px; }
+      #shop-items { padding: 12px; }
+    }
   </style>
 </head>
 <body>
   <div id="hud"></div>
+  <button id="shop-open" type="button">Shop</button>
+  <section id="shop-panel" role="dialog" aria-modal="true" aria-labelledby="shop-title" hidden>
+    <div class="shop-window">
+      <header class="shop-header">
+        <div>
+          <h1 id="shop-title">Supply Shop</h1>
+          <p>Spend cash earned in the field on equipment and upgrades.</p>
+        </div>
+        <button class="shop-close" id="shop-close" type="button" aria-label="Close shop">Close</button>
+      </header>
+      <nav class="shop-tabs" aria-label="Shop categories">
+        <button class="shop-tab" type="button" data-category="guns" aria-selected="true">Guns</button>
+        <button class="shop-tab" type="button" data-category="skins" aria-selected="false">Skins</button>
+        <button class="shop-tab" type="button" data-category="items" aria-selected="false">Items</button>
+      </nav>
+      <div id="shop-items" aria-live="polite"></div>
+      <footer class="shop-footer">
+        <span id="shop-cash"></span>
+        <span id="shop-inventory"></span>
+      </footer>
+    </div>
+  </section>
   <div id="terminal"><input id="cmd" aria-label="Game command" placeholder="store | buy weapon shotgun | buy nuke | buy skin furry | nuke | medkit | upgrade speed" /></div>
   <canvas id="game"></canvas>
 

@@ -3,6 +3,12 @@ const ctx = canvas.getContext("2d");
 const hud = document.getElementById("hud");
 const term = document.getElementById("terminal");
 const cmdInput = document.getElementById("cmd");
+const shopPanel = document.getElementById("shop-panel");
+const shopItems = document.getElementById("shop-items");
+const shopCash = document.getElementById("shop-cash");
+const shopInventory = document.getElementById("shop-inventory");
+let activeShopCategory = "guns";
+let shopOpen = false;
 
 function resize() {
   canvas.width = window.innerWidth;
@@ -263,13 +269,24 @@ function fireWeapon(angle, damage = weapons[equippedWeapon].damage) {
 }
 
 window.addEventListener("keydown", (e) => {
-  if (e.key === "~" || e.key === "`" || e.key === "/") {
+  if (e.key === "~" || e.key === "`") {
     e.preventDefault();
+    shopOpen ? closeShop() : openShop();
+    return;
+  }
+  if (e.key === "/") {
+    e.preventDefault();
+    if (shopOpen) closeShop();
     term.style.display = term.style.display === "block" ? "none" : "block";
     if (term.style.display === "block") cmdInput.focus();
     return;
   }
-  if (term.style.display === "block") return;
+  if (e.key === "Escape") {
+    if (shopOpen) closeShop();
+    else if (term.style.display === "block") term.style.display = "none";
+    return;
+  }
+  if (term.style.display === "block" || shopOpen) return;
 
   keys[e.key.toLowerCase()] = true;
   if (e.code === "Space" && player.dashCooldown <= 0) {
@@ -319,7 +336,7 @@ function buyUpgrade(stat) {
     return;
   }
 
-  const cost = costs[stat] + upgradeLevels[stat] * 15;
+  const cost = upgradeCost(stat);
   if (cash < cost) {
     showMessage(`Not enough cash: ${stat} upgrade costs $${cost}`);
     return;
@@ -342,15 +359,131 @@ function buyUpgrade(stat) {
   showMessage(`${stat} upgraded! Next cost: $${cost + 15}`);
 }
 
-function showShop() {
-  const weaponList = Object.entries(weapons)
-    .map(([id, weapon]) => `${weapon.name} ${weapon.owned ? id === equippedWeapon ? "[equipped]" : "[owned]" : `$${weapon.cost}`}`)
-    .join(" | ");
-  const skinList = Object.entries(skins)
-    .map(([id, skin]) => `${id} ${skin.owned ? id === currentSkin ? "[wearing]" : "[owned]" : `$${skin.cost}`} (${skin.perk})`)
-    .join(" | ");
-  showMessage(`Store $${cash} | Weapons: ${weaponList} | Skins: ${skinList} | Nuke: $100000 | Hire Keys: $300 + $20/60s each (${keysTeam.length}/3)`);
+function upgradeCost(stat) {
+  const costs = { speed: 25, damage: 30, health: 25, ammo: 20 };
+  return costs[stat] + upgradeLevels[stat] * 15;
 }
+
+function showShop() {
+  openShop();
+}
+
+function openShop() {
+  term.style.display = "none";
+  shopOpen = true;
+  shopPanel.hidden = false;
+  mouse.down = false;
+  Object.keys(keys).forEach((key) => { keys[key] = false; });
+  renderShop(activeShopCategory);
+  document.getElementById("shop-close").focus();
+}
+
+function closeShop() {
+  shopOpen = false;
+  shopPanel.hidden = true;
+  document.getElementById("shop-open").focus();
+}
+
+function renderShop(category) {
+  activeShopCategory = category;
+  document.querySelectorAll(".shop-tab").forEach((tab) => {
+    tab.setAttribute("aria-selected", String(tab.dataset.category === category));
+  });
+  shopItems.replaceChildren();
+
+  const entries = category === "guns"
+    ? Object.entries(weapons).map(([id, weapon]) => ({
+      action: "weapon", id, name: weapon.name,
+      description: `Damage ${weapon.damage} | Fire interval ${weapon.fireRate.toFixed(2)}s | ${weapon.pellets} projectile${weapon.pellets === 1 ? "" : "s"}`,
+      cost: weapon.cost
+    }))
+    : category === "skins"
+      ? Object.entries(skins).map(([id, skin]) => ({
+        action: "skin", id, name: `${id[0].toUpperCase()}${id.slice(1)} Skin`,
+        description: skin.perk, cost: skin.cost
+      }))
+      : [
+        { action: "upgrade", id: "speed", name: "Speed Upgrade", description: "Move faster around the map.", cost: upgradeCost("speed") },
+        { action: "upgrade", id: "damage", name: "Damage Upgrade", description: "Increase damage for every weapon.", cost: upgradeCost("damage") },
+        { action: "upgrade", id: "health", name: "Health Upgrade", description: "Increase maximum health and restore some health.", cost: upgradeCost("health") },
+        { action: "upgrade", id: "ammo", name: "Ammo Upgrade", description: "Increase your magazine capacity.", cost: upgradeCost("ammo") },
+        { action: "medkit", id: "medkit", name: "Medkit", description: "Restore up to 40 health immediately.", cost: 5 },
+        { action: "nuke", id: "nuke", name: "Nuke", description: "Eliminate regular enemies; bosses take heavy damage.", cost: 100000 },
+        { action: "keys", id: "keys", name: "Hire Keys Fighter", description: "A fighter follows and protects you. Wages: $20 per minute.", cost: 300 }
+      ];
+
+  entries.forEach((entry) => {
+    const card = document.createElement("article");
+    card.className = "shop-card";
+    const title = document.createElement("h2");
+    title.textContent = entry.name;
+    const description = document.createElement("p");
+    description.textContent = entry.description;
+    const action = document.createElement("button");
+    action.type = "button";
+    action.className = "shop-action";
+    action.dataset.action = entry.action;
+    action.dataset.item = entry.id;
+    card.append(title, description, action);
+    shopItems.append(card);
+  });
+  updateShopState();
+}
+
+function shopActionState(action, item) {
+  if (action === "weapon") {
+    const weapon = weapons[item];
+    if (weapon.owned) return { label: item === equippedWeapon ? "Equipped" : "Equip", disabled: item === equippedWeapon, cost: 0 };
+    return { label: `Buy - $${weapon.cost}`, cost: weapon.cost };
+  }
+  if (action === "skin") {
+    const skin = skins[item];
+    if (skin.owned) return { label: item === currentSkin ? "Wearing" : "Equip", disabled: item === currentSkin, cost: 0 };
+    return { label: `Buy - $${skin.cost}`, cost: skin.cost };
+  }
+  if (action === "upgrade") return { label: `Upgrade - $${upgradeCost(item)}`, cost: upgradeCost(item) };
+  if (action === "medkit") {
+    const fullHealth = player.hp >= player.maxHp;
+    return { label: fullHealth ? "Health Full" : "Heal +40 - $5", cost: 5, disabled: fullHealth };
+  }
+  if (action === "nuke") return { label: `Buy - $100,000 (${nukeCount} owned)`, cost: 100000 };
+  return {
+    label: keysTeam.length >= 3 ? "Team Full (3/3)" : `Hire - $300 (${keysTeam.length}/3)`,
+    cost: 300,
+    disabled: keysTeam.length >= 3
+  };
+}
+
+function updateShopState() {
+  if (!shopOpen) return;
+  shopCash.textContent = `Cash: $${cash}`;
+  shopInventory.textContent = `Weapons: ${Object.values(weapons).filter((weapon) => weapon.owned).length} | Nukes: ${nukeCount} | Keys: ${keysTeam.length}/3`;
+  shopItems.querySelectorAll(".shop-action").forEach((button) => {
+    const state = shopActionState(button.dataset.action, button.dataset.item);
+    button.textContent = state.label;
+    button.disabled = Boolean(state.disabled || cash < state.cost);
+  });
+}
+
+document.querySelectorAll(".shop-tab").forEach((tab) => {
+  tab.addEventListener("click", () => renderShop(tab.dataset.category));
+});
+document.getElementById("shop-close").addEventListener("click", closeShop);
+document.getElementById("shop-open").addEventListener("click", showShop);
+shopPanel.addEventListener("click", (event) => {
+  if (event.target === shopPanel) closeShop();
+});
+shopItems.addEventListener("click", (event) => {
+  const button = event.target.closest(".shop-action");
+  if (!button || button.disabled) return;
+  const { action, item } = button.dataset;
+  if (action === "weapon" || action === "skin") buyItem(item);
+  else if (action === "upgrade") buyUpgrade(item);
+  else if (action === "medkit") buyMedkit();
+  else if (action === "nuke") buyItem("nuke");
+  else if (action === "keys") hireKeys();
+  renderShop(activeShopCategory);
+});
 
 function hireKeys() {
   if (keysTeam.length >= 3) {
@@ -509,6 +642,7 @@ function launchNuke() {
 
 cmdInput.addEventListener("keydown", (e) => {
   if (e.key !== "Enter") return;
+  e.preventDefault();
   const parts = cmdInput.value.trim().toLowerCase().split(/\s+/);
   const command = parts[0];
   if (command === "god") godMode = !godMode;
@@ -872,7 +1006,7 @@ let crateTimer = 3;
 let last = performance.now();
 
 function loop(now) {
-  const dt = Math.min((now - last) / 1000, 0.05);
+  const dt = shopOpen ? 0 : Math.min((now - last) / 1000, 0.05);
   last = now;
   statusTimer = Math.max(0, statusTimer - dt);
 
@@ -893,7 +1027,7 @@ function loop(now) {
   if (player.fireTimer > 0) player.fireTimer -= dt;
 
   const aim = screenToWorld(mouse.x, mouse.y);
-  if (mouse.down && player.fireTimer <= 0 && player.ammo > 0 && !player.reloading) {
+  if (!shopOpen && mouse.down && player.fireTimer <= 0 && player.ammo > 0 && !player.reloading) {
     const angle = Math.atan2(aim.y - player.y, aim.x - player.x);
     fireWeapon(angle);
     player.ammo--;
@@ -1154,6 +1288,7 @@ function loop(now) {
     : 'WASD move | Mouse shoot | Space dash | R reload | Q special | ~ store';
   const mapName = mapId === 0 ? "Greenvale" : "Ashfall Wastes";
   hud.innerHTML = `${mapName} | LVL: ${level} (${levelKills}/5) | HP: ${Math.ceil(player.hp)}/${player.maxHp} | ${weapons[equippedWeapon].name}: ${player.reloading ? "RELOADING..." : player.ammo + "/" + player.maxAmmo} | ULT [Q]: ${player.ultCharge}% | CASH: $${cash} | KILLS: ${kills} | KEYS: ${keysTeam.length} | NUKES: ${nukeCount} | SKIN: ${currentSkin}<br>${message}`;
+  updateShopState();
   requestAnimationFrame(loop);
 }
 
