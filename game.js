@@ -41,6 +41,8 @@ let keyHireCount = 0;
 let keyWageTimer = 60;
 let statusMessage = "WASD move | Mouse shoot | Space dash | R reload | Q special";
 let statusTimer = 0;
+let selectedCharacter = "ranger";
+const abilityState = { cooldown: 0, speedBoost: 1, speedBoostTimer: 0, shieldTimer: 0, rapidFireTimer: 0 };
 
 const weapons = {
   pistol: { name: "Pistol", cost: 0, owned: true, damage: 15, fireRate: 0.14, pellets: 1, spread: 0.04, speed: 600, color: "#ffd166", ammoType: "pistol", magazineSize: 12, magazine: 12, reloading: false },
@@ -64,6 +66,44 @@ const skins = {
   neon: { cost: 750, owned: false, color: "#d17aff", style: "neon", perk: "Shoot 20% faster" },
   fox: { cost: 1000, owned: false, color: "#f08c38", style: "fox", perk: "Earn 25% more bounty cash" }
 };
+
+const characters = {
+  ranger: {
+    name: "Field Ranger", species: "Human", rarity: "Common", cost: 0, owned: true,
+    color: "#4cc9f0", style: "human", maxHealth: 100, speed: 1, damageReduction: 0, healing: 1, fireRate: 1,
+    passive: "Balanced field training", weakness: "No special bonuses",
+    ability: { name: "Adrenal Surge", kind: "speed", duration: 3, multiplier: 1.25, cooldown: 20 }
+  },
+  canine: {
+    name: "Trail Runner", species: "Canine", rarity: "Uncommon", cost: 450, owned: false,
+    color: "#e5aa68", style: "canine", maxHealth: 90, speed: 1.15, damageReduction: 0, healing: 1, fireRate: 1,
+    passive: "15% faster movement",
+    weakness: "10 less max health",
+    ability: { name: "Quickstep", kind: "speed", duration: 4, multiplier: 1.35, cooldown: 24 }
+  },
+  sergal: {
+    name: "Sergal Warden", species: "Sergal", rarity: "Rare", cost: 800, owned: false,
+    color: "#9bc5a2", style: "sergal", maxHealth: 120, speed: 0.95, damageReduction: 0.12, healing: 1, fireRate: 1,
+    passive: "+20 max health, 12% damage resistance",
+    weakness: "5% slower movement",
+    ability: { name: "Guard", kind: "shield", duration: 4, cooldown: 40 }
+  },
+  feline: {
+    name: "Feline Medic", species: "Feline", rarity: "Uncommon", cost: 650, owned: false,
+    color: "#d99ac8", style: "feline", maxHealth: 100, speed: 0.95, damageReduction: 0, healing: 1.25, fireRate: 1,
+    passive: "25% stronger healing, normal weapon fire rate",
+    weakness: "5% slower movement",
+    ability: { name: "Field Treatment", kind: "heal", amount: 30, cooldown: 45 }
+  },
+  protogen: {
+    name: "Protogen Engineer", species: "Protogen", rarity: "Rare", cost: 1000, owned: false,
+    color: "#9de77c", style: "protogen", maxHealth: 95, speed: 1, damageReduction: 0, healing: 1, fireRate: 0.9,
+    passive: "10% faster weapon fire",
+    weakness: "5 less max health",
+    ability: { name: "Overclock", kind: "rapidFire", duration: 5, multiplier: 0.65, cooldown: 45 }
+  }
+};
+const abilityCooldowns = Object.fromEntries(Object.keys(characters).map((id) => [id, 0]));
 
 let equippedWeapon = "pistol";
 const keysTeam = [];
@@ -304,6 +344,7 @@ window.addEventListener("keydown", (e) => {
     player.dashCooldown = 1.5;
   }
   if (e.key.toLowerCase() === "r") reloadWeapon();
+  if (e.key.toLowerCase() === "e") useCharacterAbility();
   if (e.key.toLowerCase() === "q" && player.ultCharge >= 100) {
     player.ultCharge = 0;
     for (let i = 0; i < 24; i++) {
@@ -331,7 +372,53 @@ function showMessage(message) {
 }
 
 function damageTaken(amount) {
-  return Math.max(1, amount * (currentSkin === "army" ? 0.75 : 1));
+  const passiveReduction = characters[selectedCharacter].damageReduction;
+  const outfitReduction = currentSkin === "army" ? 0.25 : 0;
+  const abilityReduction = abilityState.shieldTimer > 0 ? 0.35 : 0;
+  const reduction = Math.min(0.6, passiveReduction + outfitReduction + abilityReduction);
+  return Math.max(1, amount * (1 - reduction));
+}
+
+function healPlayer(amount) {
+  const healing = Math.round(amount * characters[selectedCharacter].healing);
+  const restored = Math.min(healing, player.maxHp - player.hp);
+  player.hp += restored;
+  return restored;
+}
+
+function applyCharacterSelection(id) {
+  selectedCharacter = id;
+  player.maxHp = Math.min(160, characters[id].maxHealth + upgradeLevels.health * 20);
+  player.hp = Math.min(player.hp, player.maxHp);
+}
+
+function useCharacterAbility() {
+  const character = characters[selectedCharacter];
+  if (abilityCooldowns[selectedCharacter] > 0) {
+    showMessage(`${character.ability.name} ready in ${Math.ceil(abilityCooldowns[selectedCharacter])}s.`);
+    return;
+  }
+
+  const ability = character.ability;
+  if (ability.kind === "heal") {
+    const restored = healPlayer(ability.amount);
+    if (restored <= 0) {
+      showMessage("Health is already full.");
+      return;
+    }
+    showMessage(`${ability.name}: +${restored} health.`);
+  } else if (ability.kind === "speed") {
+    abilityState.speedBoost = ability.multiplier;
+    abilityState.speedBoostTimer = ability.duration;
+    showMessage(`${ability.name} active for ${ability.duration}s.`);
+  } else if (ability.kind === "shield") {
+    abilityState.shieldTimer = ability.duration;
+    showMessage(`${ability.name} active: damage resistance increased.`);
+  } else if (ability.kind === "rapidFire") {
+    abilityState.rapidFireTimer = ability.duration;
+    showMessage(`${ability.name} active for ${ability.duration}s.`);
+  }
+  abilityCooldowns[selectedCharacter] = ability.cooldown;
 }
 
 function buyUpgrade(stat) {
@@ -354,7 +441,7 @@ function buyUpgrade(stat) {
     Object.values(weapons).forEach((weapon) => { weapon.damage += 5; });
   }
   if (stat === "health") {
-    player.maxHp += 20;
+    player.maxHp = Math.min(160, characters[selectedCharacter].maxHealth + upgradeLevels.health * 20);
     player.hp = Math.min(player.maxHp, player.hp + 20);
   }
   if (stat === "ammo") {
@@ -436,7 +523,13 @@ function renderShop(category) {
       description: `Damage ${weapon.damage} | Fire interval ${weapon.fireRate.toFixed(2)}s | ${weapon.pellets} projectile${weapon.pellets === 1 ? "" : "s"} | ${ammoCatalog[weapon.ammoType].name}`,
       cost: weapon.cost
     }))
-    : category === "skins"
+    : category === "species"
+      ? Object.entries(characters).map(([id, character]) => ({
+        action: "character", id, name: character.name,
+        description: `${character.species} | ${character.rarity} | ${character.passive} | Weakness: ${character.weakness} | Active: ${character.ability.name} (${character.ability.cooldown}s cooldown) | ${character.maxHealth} HP, ${Math.round((character.speed - 1) * 100)}% speed`,
+        cost: character.cost
+      }))
+      : category === "skins"
       ? Object.entries(skins).map(([id, skin]) => ({
         action: "skin", id, name: `${id[0].toUpperCase()}${id.slice(1)} Skin`,
         description: skin.perk, cost: skin.cost
@@ -476,6 +569,15 @@ function renderShop(category) {
 }
 
 function shopActionState(action, item) {
+  if (action === "character") {
+    const character = characters[item];
+    if (character.owned) return {
+      label: item === selectedCharacter ? "Selected" : "Select",
+      disabled: item === selectedCharacter,
+      cost: 0
+    };
+    return { label: `Unlock - $${character.cost}`, cost: character.cost };
+  }
   if (action === "weapon") {
     const weapon = weapons[item];
     if (weapon.owned) return { label: item === equippedWeapon ? "Equipped" : "Equip", disabled: item === equippedWeapon, cost: 0 };
@@ -515,10 +617,29 @@ function buyAmmo(ammoType) {
   showMessage(`Bought ${ammo.packSize} ${ammo.name.toLowerCase()}. Reserve: ${ammoInventory[ammoType]}`);
 }
 
+function buyCharacter(id) {
+  const character = characters[id];
+  if (!character) return;
+  if (!character.owned) {
+    if (cash < character.cost) {
+      showMessage(`${character.name} costs $${character.cost}.`);
+      return;
+    }
+    cash -= character.cost;
+    character.owned = true;
+  }
+  abilityState.speedBoost = 1;
+  abilityState.speedBoostTimer = 0;
+  abilityState.shieldTimer = 0;
+  abilityState.rapidFireTimer = 0;
+  applyCharacterSelection(id);
+  showMessage(`${character.name} selected. Press E to use ${character.ability.name}.`);
+}
+
 function updateShopState() {
   if (!shopOpen) return;
   shopCash.textContent = `Cash: $${cash}`;
-  shopInventory.textContent = `Weapons: ${Object.values(weapons).filter((weapon) => weapon.owned).length} | Ammo: Pistol ${ammoInventory.pistol}, Shells ${ammoInventory.shells}, SMG ${ammoInventory.smg}, Rifle ${ammoInventory.rifle} | Nukes: ${nukeCount} | Keys: ${keysTeam.length}/3`;
+  shopInventory.textContent = `Character: ${characters[selectedCharacter].name} | Species unlocked: ${Object.values(characters).filter((character) => character.owned).length}/${Object.keys(characters).length} | Weapons: ${Object.values(weapons).filter((weapon) => weapon.owned).length} | Ammo: Pistol ${ammoInventory.pistol}, Shells ${ammoInventory.shells}, SMG ${ammoInventory.smg}, Rifle ${ammoInventory.rifle} | Nukes: ${nukeCount} | Keys: ${keysTeam.length}/3`;
   shopItems.querySelectorAll(".shop-action").forEach((button) => {
     const state = shopActionState(button.dataset.action, button.dataset.item);
     button.textContent = state.label;
@@ -538,7 +659,8 @@ shopItems.addEventListener("click", (event) => {
   const button = event.target.closest(".shop-action");
   if (!button || button.disabled) return;
   const { action, item } = button.dataset;
-  if (action === "weapon" || action === "skin") buyItem(item);
+  if (action === "character") buyCharacter(item);
+  else if (action === "weapon" || action === "skin") buyItem(item);
   else if (action === "upgrade") buyUpgrade(item);
   else if (action === "ammo") buyAmmo(item);
   else if (action === "medkit") buyMedkit();
@@ -878,8 +1000,8 @@ function buyMedkit() {
     return;
   }
   cash -= 5;
-  player.hp = Math.min(player.maxHp, player.hp + 40);
-  showMessage("Medkit used: +40 health for $5");
+  const restored = healPlayer(40);
+  showMessage(`Medkit used: +${restored} health for $5`);
 }
 
 function spawnCrate() {
@@ -1078,6 +1200,13 @@ function loop(now) {
   const dt = shopOpen ? 0 : Math.min((now - last) / 1000, 0.05);
   last = now;
   statusTimer = Math.max(0, statusTimer - dt);
+  Object.keys(abilityCooldowns).forEach((id) => {
+    abilityCooldowns[id] = Math.max(0, abilityCooldowns[id] - dt);
+  });
+  abilityState.speedBoostTimer = Math.max(0, abilityState.speedBoostTimer - dt);
+  abilityState.shieldTimer = Math.max(0, abilityState.shieldTimer - dt);
+  abilityState.rapidFireTimer = Math.max(0, abilityState.rapidFireTimer - dt);
+  if (abilityState.speedBoostTimer === 0) abilityState.speedBoost = 1;
 
   let dx = 0, dy = 0;
   if (keys["w"]) dy -= 1;
@@ -1086,7 +1215,9 @@ function loop(now) {
   if (keys["d"]) dx += 1;
   if (dx || dy) {
     const length = Math.hypot(dx, dy);
-    const speed = player.speed * (currentSkin === "furry" ? 1.2 : 1);
+    const character = characters[selectedCharacter];
+    const outfitSpeed = currentSkin === "furry" ? 1.2 : 1;
+    const speed = player.speed * Math.min(1.35, character.speed * outfitSpeed * abilityState.speedBoost);
     moveActor(player, (dx / length) * speed * dt, (dy / length) * speed * dt);
   }
 
@@ -1101,7 +1232,10 @@ function loop(now) {
     fireWeapon(angle);
     player.ammo--;
     weapons[equippedWeapon].magazine = player.ammo;
-    player.fireTimer = weapons[equippedWeapon].fireRate * (currentSkin === "neon" ? 0.8 : 1);
+    const characterFireRate = characters[selectedCharacter].fireRate;
+    const abilityFireRate = abilityState.rapidFireTimer > 0 ? 0.65 : 1;
+    player.fireTimer = weapons[equippedWeapon].fireRate *
+      (currentSkin === "neon" ? 0.8 : 1) * characterFireRate * abilityFireRate;
   }
 
   spawnTimer -= dt;
@@ -1143,9 +1277,9 @@ function loop(now) {
         continue;
       }
       cash -= 5;
-      player.hp = Math.min(player.maxHp, player.hp + 40);
+      const restored = healPlayer(40);
       crates.splice(i, 1);
-      showMessage("Medkit crate: +40 health for $5");
+      showMessage(`Medkit crate: +${restored} health for $5`);
       continue;
     }
     crates.splice(i, 1);
@@ -1306,9 +1440,28 @@ function loop(now) {
   });
 
   const skin = skins[currentSkin];
+  const character = characters[selectedCharacter];
   ctx.fillStyle = "rgba(0,0,0,0.45)";
   ctx.fillRect(player.x - player.r + 4, player.y - player.r + 6, player.r * 2, player.r * 2);
-  if (skin.style === "furry" || skin.style === "fox") {
+  if (character.style === "canine" || character.style === "feline") {
+    ctx.fillStyle = character.color;
+    ctx.beginPath();
+    ctx.moveTo(player.x - 11, player.y - 7);
+    ctx.lineTo(player.x - 12, player.y - 23);
+    ctx.lineTo(player.x - 2, player.y - 13);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(player.x + 11, player.y - 7);
+    ctx.lineTo(player.x + 12, player.y - 23);
+    ctx.lineTo(player.x + 2, player.y - 13);
+    ctx.closePath();
+    ctx.fill();
+  } else if (character.style === "sergal") {
+    ctx.fillStyle = character.color;
+    ctx.fillRect(player.x - 14, player.y - 8, 5, 15);
+    ctx.fillRect(player.x + 9, player.y - 8, 5, 15);
+  } else if ((skin.style === "furry" || skin.style === "fox") && character.style === "human") {
     ctx.fillStyle = skin.color;
     ctx.beginPath();
     ctx.moveTo(player.x - 11, player.y - 7);
@@ -1322,13 +1475,20 @@ function loop(now) {
     ctx.lineTo(player.x + 2, player.y - 13);
     ctx.closePath();
     ctx.fill();
-    if (skin.style === "fox") {
-      ctx.fillStyle = "#f4d6a0";
-      ctx.fillRect(player.x - 9, player.y + 2, 18, 7);
-    }
   }
   ctx.fillStyle = skin.color;
   ctx.fillRect(player.x - player.r, player.y - player.r, player.r * 2, player.r * 2);
+  if (character.style === "protogen") {
+    ctx.fillStyle = character.color;
+    ctx.fillRect(player.x - 10, player.y - 6, 20, 7);
+    ctx.fillStyle = "#17201b";
+    ctx.fillRect(player.x - 6, player.y - 4, 3, 2);
+    ctx.fillRect(player.x + 3, player.y - 4, 3, 2);
+  }
+  if (skin.style === "fox") {
+    ctx.fillStyle = "#f4d6a0";
+    ctx.fillRect(player.x - 9, player.y + 2, 18, 7);
+  }
   if (skin.style === "army") {
     ctx.fillStyle = "#34452b";
     ctx.fillRect(player.x - player.r, player.y - player.r - 3, player.r * 2, 7);
@@ -1356,11 +1516,15 @@ function loop(now) {
 
   const message = gameWon ? statusMessage : statusTimer > 0
     ? statusMessage
-    : 'WASD move | Mouse shoot | Space dash | R reload | Q special | ~ store';
+    : 'WASD move | Mouse shoot | Space dash | R reload | E ability | Q special | ~ store';
   const mapName = mapId === 0 ? "Greenvale" : "Ashfall Wastes";
   const activeWeapon = weapons[equippedWeapon];
   const ammoStatus = player.reloading ? "RELOADING..." : `${player.ammo}/${player.maxAmmo} | reserve ${ammoInventory[activeWeapon.ammoType]}`;
-  hud.innerHTML = `${mapName} | LVL: ${level} (${levelKills}/5) | HP: ${Math.ceil(player.hp)}/${player.maxHp} | ${activeWeapon.name}: ${ammoStatus} | ULT [Q]: ${player.ultCharge}% | CASH: $${cash} | KILLS: ${kills} | KEYS: ${keysTeam.length} | NUKES: ${nukeCount} | SKIN: ${currentSkin}<br>${message}`;
+  const activeCharacter = characters[selectedCharacter];
+  const abilityStatus = abilityCooldowns[selectedCharacter] > 0
+    ? `${activeCharacter.ability.name}: ${Math.ceil(abilityCooldowns[selectedCharacter])}s`
+    : `${activeCharacter.ability.name}: READY`;
+  hud.innerHTML = `${mapName} | LVL: ${level} (${levelKills}/5) | HP: ${Math.ceil(player.hp)}/${player.maxHp} | ${activeWeapon.name}: ${ammoStatus} | ULT [Q]: ${player.ultCharge}% | CASH: $${cash} | KILLS: ${kills} | KEYS: ${keysTeam.length} | NUKES: ${nukeCount} | ${activeCharacter.name} | OUTFIT: ${currentSkin} | E: ${abilityStatus}<br>${message}`;
   updateShopState();
   requestAnimationFrame(loop);
 }

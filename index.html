@@ -50,7 +50,7 @@
       background: #29362c; color: #f0fff0; cursor: pointer;
     }
     .shop-close { padding: 7px 11px; }
-    .shop-tabs { display: flex; gap: 8px; padding: 12px 18px 0; }
+    .shop-tabs { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 18px 0; }
     .shop-tab { padding: 8px 13px; }
     .shop-tab[aria-selected="true"] { border-color: #9de77c; background: #365638; }
     #shop-items {
@@ -74,7 +74,7 @@
       .shop-header { align-items: flex-start; }
       .shop-header h1 { font-size: 17px; }
       .shop-tabs { padding-inline: 12px; }
-      .shop-tab { flex: 1; padding-inline: 7px; }
+      .shop-tab { flex: 1 1 60px; padding-inline: 7px; }
       #shop-items { padding: 12px; }
     }
   </style>
@@ -94,7 +94,8 @@
       <nav class="shop-tabs" aria-label="Shop categories">
         <button class="shop-tab" type="button" data-category="guns" aria-selected="true">Guns</button>
         <button class="shop-tab" type="button" data-category="ammo" aria-selected="false">Ammo</button>
-        <button class="shop-tab" type="button" data-category="skins" aria-selected="false">Skins</button>
+        <button class="shop-tab" type="button" data-category="species" aria-selected="false">Species</button>
+        <button class="shop-tab" type="button" data-category="skins" aria-selected="false">Outfits</button>
         <button class="shop-tab" type="button" data-category="items" aria-selected="false">Items</button>
       </nav>
       <div id="shop-items" aria-live="polite"></div>
