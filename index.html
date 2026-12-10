@@ -8,9 +8,16 @@
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body { background: #111; color: #eee; font-family: monospace; overflow: hidden; }
     canvas { display: block; image-rendering: pixelated; }
+    #sound-toggle {
+      position: fixed; top: 12px; right: 12px; z-index: 6;
+      padding: 8px 11px; border: 1px solid #718a72; border-radius: 6px;
+      background: rgba(25, 42, 29, 0.94); color: #eaffdf;
+      font: inherit; font-size: 13px; cursor: pointer;
+    }
+    #sound-toggle:hover { filter: brightness(1.2); }
     #hud {
       position: fixed; top: 12px; left: 12px; z-index: 1; pointer-events: none;
-      max-width: calc(100vw - 24px); padding: 8px 10px;
+      max-width: calc(100vw - 120px); padding: 8px 10px;
       background: rgba(0, 0, 0, 0.55); line-height: 1.6;
       font-size: clamp(10px, 1.3vw, 14px); overflow-wrap: anywhere;
     }
@@ -86,6 +93,7 @@
 </head>
 <body>
   <div id="hud"></div>
+  <button id="sound-toggle" type="button" aria-label="Toggle sound" aria-pressed="true" title="Sound starts after the first click or keypress">Sound: On</button>
   <button id="shop-open" type="button">Shop</button>
   <section id="shop-panel" role="dialog" aria-modal="true" aria-labelledby="shop-title" hidden>
     <div class="shop-window">

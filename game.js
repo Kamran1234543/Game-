@@ -7,8 +7,183 @@ const shopPanel = document.getElementById("shop-panel");
 const shopItems = document.getElementById("shop-items");
 const shopCash = document.getElementById("shop-cash");
 const shopInventory = document.getElementById("shop-inventory");
+const soundToggle = document.getElementById("sound-toggle");
 let activeShopCategory = "guns";
 let shopOpen = false;
+let gameAudio = null;
+let gameAudioMaster = null;
+let gameNoiseBuffer = null;
+let gameSoundsEnabled = true;
+const gameSoundCooldowns = new Map();
+
+function updateSoundToggle() {
+  soundToggle.textContent = gameSoundsEnabled ? "Sound: On" : "Sound: Off";
+  soundToggle.setAttribute("aria-pressed", String(gameSoundsEnabled));
+}
+
+function initializeGameAudio() {
+  if (!gameSoundsEnabled) return;
+  if (!gameAudio) {
+    const AudioContextConstructor = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextConstructor) {
+      gameSoundsEnabled = false;
+      soundToggle.disabled = true;
+      soundToggle.textContent = "Sound unavailable";
+      soundToggle.setAttribute("aria-pressed", "false");
+      showMessage("Sound is not supported by this browser.");
+      return;
+    }
+    gameAudio = new AudioContextConstructor();
+    gameAudioMaster = gameAudio.createGain();
+    gameAudioMaster.gain.value = 0.22;
+    gameAudioMaster.connect(gameAudio.destination);
+  }
+  if (gameAudio.state === "suspended") {
+    gameAudio.resume().catch(() => {
+      showMessage("Sound could not start. Try toggling sound again.");
+    });
+  }
+}
+
+function playGameSound(name, detail = "") {
+  if (!gameSoundsEnabled || !gameAudio || !gameAudioMaster || gameAudio.state === "closed") return;
+  const now = gameAudio.currentTime;
+  const cooldown = name === "enemyShot" ? 0.18
+    : name === "allyShot" ? 0.12
+      : name === "playerHit" ? 0.28
+        : name === "bossHit" ? 0.12
+          : name === "enemyHit" ? 0.04
+            : name === "enemyKill" ? 0.05 : 0;
+  const lastPlayed = gameSoundCooldowns.get(name) || 0;
+  if (now - lastPlayed < cooldown) return;
+  gameSoundCooldowns.set(name, now);
+
+  const tone = (frequency, endFrequency, duration, waveform = "sine", volume = 0.25, delay = 0) => {
+    const oscillator = gameAudio.createOscillator();
+    const envelope = gameAudio.createGain();
+    const start = now + delay;
+    oscillator.type = waveform;
+    oscillator.frequency.setValueAtTime(Math.max(1, frequency), start);
+    oscillator.frequency.exponentialRampToValueAtTime(Math.max(1, endFrequency), start + duration);
+    envelope.gain.setValueAtTime(0.0001, start);
+    envelope.gain.linearRampToValueAtTime(volume, start + Math.min(0.008, duration / 3));
+    envelope.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+    oscillator.connect(envelope);
+    envelope.connect(gameAudioMaster);
+    oscillator.start(start);
+    oscillator.stop(start + duration);
+  };
+  const noise = (duration, volume = 0.16, cutoff = 2400, delay = 0) => {
+    if (!gameNoiseBuffer) {
+      gameNoiseBuffer = gameAudio.createBuffer(1, gameAudio.sampleRate, gameAudio.sampleRate);
+      const samples = gameNoiseBuffer.getChannelData(0);
+      for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
+    }
+    const source = gameAudio.createBufferSource();
+    const filter = gameAudio.createBiquadFilter();
+    const envelope = gameAudio.createGain();
+    const start = now + delay;
+    source.buffer = gameNoiseBuffer;
+    filter.type = "lowpass";
+    filter.frequency.setValueAtTime(cutoff, start);
+    envelope.gain.setValueAtTime(volume, start);
+    envelope.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+    source.connect(filter);
+    filter.connect(envelope);
+    envelope.connect(gameAudioMaster);
+    source.start(start);
+    source.stop(start + duration);
+  };
+
+  if (name === "shot" || name === "allyShot" || name === "enemyShot") {
+    const frequencies = detail === "shotgun" ? [125, 45, 0.13]
+      : detail === "machinegun" ? [360, 105, 0.065]
+        : detail === "rifle" ? [210, 58, 0.11] : [270, 75, 0.085];
+    const volume = name === "enemyShot" ? 0.08 : name === "allyShot" ? 0.055 : 0.19;
+    tone(frequencies[0], frequencies[1], frequencies[2], "sawtooth", volume);
+    noise(frequencies[2] * 0.7, volume * 0.7, detail === "shotgun" ? 1200 : 3200);
+  } else if (name === "enemyHit") {
+    tone(620, 280, 0.045, "triangle", 0.08);
+  } else if (name === "enemyKill") {
+    tone(360, 150, 0.1, "triangle", 0.13);
+  } else if (name === "bossHit") {
+    tone(145, 75, 0.16, "square", 0.17);
+    noise(0.11, 0.09, 900);
+  } else if (name === "bossDeath") {
+    tone(190, 65, 0.5, "sawtooth", 0.2);
+    tone(392, 784, 0.55, "triangle", 0.14, 0.12);
+  } else if (name === "playerHit") {
+    tone(180, 55, 0.2, "sawtooth", 0.2);
+    noise(0.14, 0.18, 1100);
+  } else if (name === "reload") {
+    tone(520, 360, 0.055, "square", 0.1);
+    tone(420, 680, 0.07, "square", 0.1, 0.16);
+  } else if (name === "dash") {
+    tone(500, 140, 0.18, "sine", 0.13);
+    noise(0.12, 0.08, 1800);
+  } else if (name === "ability") {
+    tone(360, 720, 0.16, "triangle", 0.13);
+    tone(540, 920, 0.2, "sine", 0.11, 0.1);
+  } else if (name === "ammoPickup") {
+    tone(440, 660, 0.09, "square", 0.09);
+  } else if (name === "cashPickup") {
+    tone(740, 1120, 0.12, "sine", 0.12);
+    tone(980, 1380, 0.1, "sine", 0.09, 0.08);
+  } else if (name === "heal") {
+    tone(420, 760, 0.24, "sine", 0.12);
+  } else if (name === "explosion") {
+    tone(100, 28, 0.42, "sawtooth", 0.22);
+    noise(0.48, 0.24, 700);
+  } else if (name === "nuke") {
+    tone(72, 18, 1.1, "sawtooth", 0.28);
+    tone(44, 24, 1.3, "sine", 0.22, 0.08);
+    noise(0.95, 0.28, 420, 0.06);
+  } else if (name === "purchase" || name === "upgrade") {
+    tone(520, 780, 0.1, "triangle", 0.12);
+    tone(780, 1040, 0.12, "triangle", 0.12, 0.09);
+  } else if (name === "levelUp") {
+    tone(440, 660, 0.18, "triangle", 0.14);
+    tone(660, 880, 0.2, "triangle", 0.14, 0.13);
+    tone(880, 1180, 0.24, "triangle", 0.14, 0.27);
+  } else if (name === "bossAlert") {
+    tone(130, 110, 0.55, "sawtooth", 0.16);
+    tone(98, 82, 0.7, "sawtooth", 0.13, 0.42);
+  } else if (name === "victory") {
+    [523, 659, 784, 1047].forEach((frequency, index) =>
+      tone(frequency, frequency * 1.04, 0.3, "triangle", 0.14, index * 0.14));
+  } else if (name === "ui") {
+    tone(620, 820, 0.045, "sine", 0.055);
+  } else if (name === "error") {
+    tone(220, 150, 0.12, "square", 0.09);
+  }
+}
+
+function toggleGameSound() {
+  gameSoundsEnabled = !gameSoundsEnabled;
+  updateSoundToggle();
+  if (gameSoundsEnabled) {
+    initializeGameAudio();
+  } else if (gameAudioMaster && gameAudio) {
+    gameAudioMaster.gain.setTargetAtTime(0, gameAudio.currentTime, 0.02);
+  }
+  if (gameSoundsEnabled && gameAudioMaster && gameAudio) {
+    gameAudioMaster.gain.setTargetAtTime(0.22, gameAudio.currentTime, 0.02);
+    playGameSound("ui");
+  }
+}
+
+soundToggle.addEventListener("click", toggleGameSound);
+updateSoundToggle();
+document.addEventListener("pointerdown", (event) => {
+  if (!event.target.closest("#sound-toggle")) initializeGameAudio();
+});
+document.addEventListener("keydown", (event) => {
+  if (!event.target.closest("#sound-toggle")) initializeGameAudio();
+});
+document.addEventListener("click", (event) => {
+  if (event.target instanceof Element && event.target.closest("button") &&
+      !event.target.closest("#sound-toggle")) playGameSound("ui");
+});
 
 function resize() {
   canvas.width = window.innerWidth;
@@ -422,6 +597,7 @@ function screenToWorld(x, y) {
 
 function fireWeapon(angle, damage = weapons[equippedWeapon].damage) {
   const weapon = weapons[equippedWeapon];
+  playGameSound("shot", equippedWeapon);
   const stability = getSpecialtyPerks().stability || 0;
   for (let pellet = 0; pellet < weapon.pellets; pellet++) {
     const spread = (Math.random() - 0.5) * weapon.spread * (1 - Math.min(0.5, stability));
@@ -466,11 +642,13 @@ window.addEventListener("keydown", (e) => {
     moveActor(player, Math.cos(angle) * 90, Math.sin(angle) * 90);
     player.stamina -= 25;
     player.dashCooldown = 1.5;
+    playGameSound("dash");
   }
   if (e.key.toLowerCase() === "r") reloadWeapon();
   if (e.key.toLowerCase() === "e") useCharacterAbility();
   if (e.key.toLowerCase() === "t") activateSpecialtyAbility();
   if (e.key.toLowerCase() === "q" && player.ultCharge >= 100) {
+    playGameSound("ability");
     player.ultCharge = 0;
     for (let i = 0; i < 24; i++) {
       const angle = (Math.PI * 2 * i) / 24;
@@ -731,6 +909,7 @@ function buySpecialtyUpgrade(id) {
     return;
   }
   cash -= cost.cash;
+  playGameSound("upgrade");
   specialtyState.upgradePoints -= cost.points;
   specialtyState.specialtyLevels[id]++;
   saveSpecialtyProgress();
@@ -745,6 +924,7 @@ function buyAttributeUpgrade(id) {
     return;
   }
   cash -= definition.cash;
+  playGameSound("upgrade");
   specialtyState.upgradePoints -= definition.points;
   specialtyState.attributes[id]++;
   applyCharacterSelection(selectedCharacter);
@@ -808,6 +988,7 @@ function activateSpecialtyAbility() {
   }
 
   const ability = specialtyTrees[specialtyId][9][2].ability;
+  playGameSound("ability");
   specialtyState.activeAbility = ability;
   if (ability === "overdrive") specialtyState.activeAbilityTimer = 8;
   else if (ability === "scan") specialtyState.activeAbilityTimer = 8;
@@ -845,6 +1026,7 @@ function useCharacterAbility() {
   }
 
   const ability = character.ability;
+  playGameSound("ability");
   const masteryRank = specialtyState.mastery[selectedCharacter].level;
   const masteryBonus = 1 + (masteryRank - 1) * 0.05;
   if (ability.kind === "heal") {
@@ -884,6 +1066,7 @@ function buyUpgrade(stat) {
   }
 
   cash -= cost;
+  playGameSound("upgrade");
   upgradeLevels[stat]++;
   if (stat === "speed") player.speed += 25;
   if (stat === "damage") {
@@ -923,6 +1106,7 @@ function reloadWeapon() {
 
   weapon.reloading = true;
   player.reloading = true;
+  playGameSound("reload");
   const weaponId = equippedWeapon;
   setTimeout(() => {
     const reloadingWeapon = weapons[weaponId];
@@ -1232,6 +1416,7 @@ function buyAmmo(ammoType) {
     return;
   }
   cash -= ammo.cost;
+  playGameSound("purchase");
   ammoInventory[ammoType] += ammo.packSize;
   saveSpecialtyProgress();
   showMessage(`Bought ${ammo.packSize} ${ammo.name.toLowerCase()}. Reserve: ${ammoInventory[ammoType]}`);
@@ -1246,6 +1431,7 @@ function buyCharacter(id) {
       return;
     }
     cash -= character.cost;
+    playGameSound("purchase");
     character.owned = true;
   }
   abilityState.speedBoost = 1;
@@ -1304,6 +1490,7 @@ function hireKeys() {
   }
   const firstHire = keysTeam.length === 0;
   cash -= 300;
+  playGameSound("purchase");
   saveSpecialtyProgress();
   if (firstHire) keyWageTimer = 60;
   keyHireCount++;
@@ -1368,6 +1555,7 @@ function updateKeys(dt) {
         color: ally.color, owner: "ally"
       });
       ally.fireTimer = 0.55;
+      playGameSound("allyShot");
     }
   });
 }
@@ -1385,6 +1573,7 @@ function buyItem(item) {
     }
     cash -= 100000;
     nukeCount++;
+    playGameSound("purchase");
     saveSpecialtyProgress();
     showMessage(`Nuke purchased! ${nukeCount} ready. Type "nuke" to launch it.`);
     return;
@@ -1402,6 +1591,7 @@ function buyItem(item) {
       return;
     }
     cash -= weapon.cost;
+    playGameSound("purchase");
     weapon.owned = true;
     weapon.magazine = weaponMagazineCapacity(weapon);
     equipWeapon(item);
@@ -1423,6 +1613,7 @@ function buyItem(item) {
       return;
     }
     cash -= skin.cost;
+    playGameSound("purchase");
     skin.owned = true;
     currentSkin = item;
     saveSpecialtyProgress();
@@ -1447,6 +1638,7 @@ function launchNuke() {
     return;
   }
   nukeCount--;
+  playGameSound("nuke");
   for (let i = enemies.length - 1; i >= 0; i--) {
     const enemy = enemies[i];
     if (enemy.isBoss) {
@@ -1556,6 +1748,7 @@ function spawnBoss() {
     attackTimer: 2
   });
   bossActive = true;
+  playGameSound("bossAlert");
   showMessage(finalBoss
     ? mapId === 0 ? "FINAL BOSS: The Townbreaker has arrived!" : "FINAL BOSS: The Null King has arrived!"
     : mapId === 1 ? "ASHFANG, the Wastes boss, is hunting you!"
@@ -1565,6 +1758,7 @@ function spawnBoss() {
 function advanceLevel() {
   level++;
   levelKills = 0;
+  playGameSound("levelUp");
   enemies.forEach((enemy) => {
     if (!enemy.isBoss) {
       enemy.hp = Math.ceil(enemy.hp * 1.15);
@@ -1605,6 +1799,7 @@ function defeatBoss(index) {
   const boss = enemies[index];
   if (!boss || !boss.isBoss) return;
   enemies.splice(index, 1);
+  playGameSound("bossDeath");
   bossActive = false;
   const reward = (boss.finalBoss ? 25000 : 1000 + level * 50) * getLootMultiplier();
   const paidReward = Math.floor(reward);
@@ -1621,6 +1816,7 @@ function defeatBoss(index) {
       unlockAshfallMap();
     } else {
       gameWon = true;
+      playGameSound("victory");
       statusMessage = `ASHFALL SAVED! The Null King fell at level ${level}. You completed both maps!`;
       statusTimer = 1000000;
     }
@@ -1638,6 +1834,7 @@ function buyMedkit() {
   }
   cash -= 5;
   const restored = healPlayer(40);
+  playGameSound("heal");
   saveSpecialtyProgress();
   showMessage(`Medkit used: +${restored} health for $5`);
 }
@@ -1698,6 +1895,7 @@ function killEnemy(index) {
     return;
   }
   enemies.splice(index, 1);
+  playGameSound("enemyKill");
   kills++;
   const baseBounty = 12 + Math.floor(Math.random() * 9) + Math.min(level, 50) * 2;
   const bounty = Math.floor(baseBounty * getLootMultiplier());
@@ -1720,11 +1918,13 @@ function killEnemy(index) {
 }
 
 function detonateCrate(crate) {
+  playGameSound("explosion");
   const blastRadius = 115;
   explosions.push({ x: crate.x, y: crate.y, radius: blastRadius, life: 0.35 });
   if (Math.hypot(player.x - crate.x, player.y - crate.y) <= blastRadius && !godMode) {
     const damage = damageTaken(35);
     player.hp = Math.max(0, player.hp - damage);
+    playGameSound("playerHit");
     showMessage(`Bomb trap! You took ${damage} damage`);
   } else {
     showMessage("Bomb trap! Keep your distance from crates marked !");
@@ -1941,6 +2141,7 @@ function loop(now) {
       const restored = healPlayer(40);
       saveSpecialtyProgress();
       crates.splice(i, 1);
+      playGameSound("heal");
       showMessage(`Medkit crate: +${restored} health for $5`);
       continue;
     }
@@ -1949,11 +2150,13 @@ function loop(now) {
       const ammoType = weapons[equippedWeapon].ammoType;
       const gained = Math.floor(12 * getSupplyMultiplier());
       ammoInventory[ammoType] += gained;
+      playGameSound("ammoPickup");
       saveSpecialtyProgress();
       showMessage(`Ammo crate: +${gained} ${ammoCatalog[ammoType].name.toLowerCase()} to reserve`);
     } else if (crate.type === "cash") {
       const found = Math.floor((10 + Math.floor(Math.random() * 21)) * getLootMultiplier());
       cash += found;
+      playGameSound("cashPickup");
       saveSpecialtyProgress();
       showMessage(`Cash crate: +$${found} | Use "upgrade speed" at the terminal`);
     } else {
@@ -2000,6 +2203,7 @@ function loop(now) {
     if (enemy.isBoss) {
       enemy.attackTimer -= dt;
       if (enemy.attackTimer <= 0 && distance < 680) {
+        playGameSound("enemyShot");
         const shotAngle = Math.atan2(player.y - enemy.y, player.x - enemy.x);
         const projectileCount = enemy.finalBoss ? 5 : 3;
         for (let shot = 0; shot < projectileCount; shot++) {
@@ -2019,6 +2223,7 @@ function loop(now) {
     if (enemy.kind === "Wraith" && enemy.alertTimer > 0) {
       enemy.attackTimer -= dt;
       if (enemy.attackTimer <= 0 && distance < 620 && !lineBlocked(enemy.x, enemy.y, player.x, player.y)) {
+        playGameSound("enemyShot");
         const shotAngle = Math.atan2(player.y - enemy.y, player.x - enemy.x);
         bullets.push({
           x: enemy.x, y: enemy.y,
@@ -2031,6 +2236,7 @@ function loop(now) {
 
     if (distance < player.r + enemy.r && !godMode) {
       player.hp = Math.max(0, player.hp - damageTaken(enemy.damage) * dt);
+      playGameSound("playerHit");
     }
 
     for (let j = bullets.length - 1; j >= 0; j--) {
@@ -2039,6 +2245,7 @@ function loop(now) {
       if (Math.hypot(bullet.x - enemy.x, bullet.y - enemy.y) < enemy.r + 4) {
         enemy.hp -= bullet.damage;
         bullets.splice(j, 1);
+        playGameSound(enemy.isBoss ? "bossHit" : "enemyHit");
         if (enemy.hp <= 0) {
           if (enemy.isBoss) defeatBoss(i);
           else killEnemy(i);
@@ -2053,6 +2260,7 @@ function loop(now) {
     if (bullet.owner !== "enemy") continue;
     if (Math.hypot(bullet.x - player.x, bullet.y - player.y) < player.r + 4) {
       if (!godMode) player.hp = Math.max(0, player.hp - damageTaken(bullet.damage));
+      if (!godMode) playGameSound("playerHit");
       bullets.splice(i, 1);
     }
   }
