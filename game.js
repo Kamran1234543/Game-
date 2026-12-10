@@ -105,11 +105,126 @@ const characters = {
 };
 const abilityCooldowns = Object.fromEntries(Object.keys(characters).map((id) => [id, 0]));
 
+const specialtyNames = {
+  assault: "Assault",
+  recon: "Recon",
+  medic: "Medic",
+  heavy: "Heavy",
+  engineer: "Engineer",
+  survivalist: "Survivalist"
+};
+const specialtyTrees = {
+  assault: [
+    ["Combat Training", "+3% weapon damage", { damage: 0.03 }],
+    ["Stamina Training", "+5 stamina", { stamina: 5 }],
+    ["Weapon Handling", "+5% weapon stability", { stability: 0.05 }],
+    ["Quick Reload", "-5% reload time", { reload: 0.05 }],
+    ["Combat Reflex", "+5% movement", { movement: 0.05 }],
+    ["Armor Training", "+5 armor", { armor: 5 }],
+    ["Advanced Handling", "+8% weapon stability", { stability: 0.08 }],
+    ["Adrenaline", "+10% stamina recovery", { staminaRecovery: 0.1 }],
+    ["Elite Combat", "+5% weapon damage", { damage: 0.05 }],
+    ["Master Assault", "Unlock Combat Overdrive", { ability: "overdrive" }]
+  ],
+  recon: [
+    ["Enhanced Vision", "+5% detection range", { detection: 0.05 }],
+    ["Footstep Awareness", "+5% detection range", { detection: 0.05 }],
+    ["Tracking", "+5% detection range", { detection: 0.05 }],
+    ["Lightweight Gear", "+3% movement", { movement: 0.03 }],
+    ["Scavenger", "+5% loot rewards", { loot: 0.05 }],
+    ["Night Vision", "+5% detection range", { detection: 0.05 }],
+    ["Advanced Radar", "+10% detection range", { detection: 0.1 }],
+    ["Stealth Training", "Enemies need to be closer to spot you", { stealth: 0.1 }],
+    ["Tactical Awareness", "+10% detection range", { detection: 0.1 }],
+    ["Master Recon", "Unlock Advanced Recon Scan", { ability: "scan" }]
+  ],
+  medic: [
+    ["Medical Training", "+5% healing", { healing: 0.05 }],
+    ["Quick Treatment", "-5% recovery time", { recovery: 0.05 }],
+    ["Medical Supplies", "+5% ammo crate supplies", { supplies: 0.05 }],
+    ["Field Treatment", "+5% healing", { healing: 0.05 }],
+    ["Emergency Response", "+5% recovery", { recovery: 0.05 }],
+    ["Medical Knowledge", "+10% healing", { healing: 0.1 }],
+    ["Advanced Treatment", "+5% recovery", { recovery: 0.05 }],
+    ["Team Medic", "Keys allies deal +5% damage", { allyDamage: 0.05 }],
+    ["Emergency Recovery", "+10% healing", { healing: 0.1 }],
+    ["Master Medic", "Unlock Medical Support Field", { ability: "medicalField" }]
+  ],
+  heavy: [
+    ["Reinforced Training", "+2 armor", { armor: 2 }],
+    ["Stamina Reserve", "+5 stamina", { stamina: 5 }],
+    ["Damage Control", "+2 armor", { armor: 2 }],
+    ["Steady Aim", "+3% weapon damage", { damage: 0.03 }],
+    ["Heavy Plating", "+4 armor", { armor: 4 }],
+    ["Fortified", "+3% recovery", { recovery: 0.03 }],
+    ["Bulwark", "+4 armor", { armor: 4 }],
+    ["Last Stand", "+5% damage below half health", { lastStand: 0.05 }],
+    ["Shock Absorbers", "+4 armor", { armor: 4 }],
+    ["Master Heavy", "Unlock Bulwark Shield", { ability: "bulwark" }]
+  ],
+  engineer: [
+    ["Field Mechanic", "+5% reload speed", { reload: 0.05 }],
+    ["Ammo Scrounger", "+5% ammo crate supplies", { supplies: 0.05 }],
+    ["Efficient Tools", "+5% stamina recovery", { staminaRecovery: 0.05 }],
+    ["Quick Hands", "+5% reload speed", { reload: 0.05 }],
+    ["Reinforced Kit", "+2 armor", { armor: 2 }],
+    ["Supply Network", "+10% ammo crate supplies", { supplies: 0.1 }],
+    ["Combat Repairs", "+5% recovery", { recovery: 0.05 }],
+    ["Advanced Mechanic", "+5% reload speed", { reload: 0.05 }],
+    ["Field Logistics", "+10% loot rewards", { loot: 0.1 }],
+    ["Master Engineer", "Unlock Emergency Resupply", { ability: "resupply" }]
+  ],
+  survivalist: [
+    ["Scavenger Training", "+5% loot rewards", { loot: 0.05 }],
+    ["Endurance", "+5 stamina", { stamina: 5 }],
+    ["Trail Sense", "+5% detection range", { detection: 0.05 }],
+    ["Forager", "+5% loot rewards", { loot: 0.05 }],
+    ["Light Pack", "+3% movement", { movement: 0.03 }],
+    ["Resourceful", "+5% ammo crate supplies", { supplies: 0.05 }],
+    ["Hardy", "+3% recovery", { recovery: 0.03 }],
+    ["Predator's Instinct", "+5% weapon damage", { damage: 0.05 }],
+    ["Fortune Finder", "+10% loot rewards", { loot: 0.1 }],
+    ["Master Survivalist", "Unlock Supply Cache", { ability: "supplyCache" }]
+  ]
+};
+const upgradeCostTable = [
+  { cash: 500, points: 1 }, { cash: 1000, points: 1 }, { cash: 1500, points: 2 },
+  { cash: 2000, points: 2 }, { cash: 3000, points: 3 }, { cash: 4000, points: 3 },
+  { cash: 5000, points: 4 }, { cash: 6000, points: 4 }, { cash: 8000, points: 5 },
+  { cash: 10000, points: 5 }
+];
+const attributeDefinitions = {
+  health: { name: "Health", description: "+5 max health per level", max: 5, cash: 250, points: 1 },
+  stamina: { name: "Stamina", description: "+5 max stamina per level", max: 5, cash: 250, points: 1 },
+  movement: { name: "Movement", description: "+2% movement per level", max: 5, cash: 350, points: 1 },
+  armor: { name: "Armor", description: "+2 armor per level", max: 5, cash: 400, points: 1 },
+  recovery: { name: "Recovery", description: "+3% healing and stamina recovery per level", max: 5, cash: 300, points: 1 },
+  carry: { name: "Carry Capacity", description: "+5% supply pickup per level", max: 5, cash: 250, points: 1 },
+  detection: { name: "Detection", description: "+3% detection range per level", max: 5, cash: 300, points: 1 }
+};
+const specialtyState = {
+  level: 1,
+  xp: 0,
+  upgradePoints: 0,
+  primary: "assault",
+  secondary: null,
+  specialtyLevels: Object.fromEntries(Object.keys(specialtyTrees).map((id) => [id, 0])),
+  attributes: Object.fromEntries(Object.keys(attributeDefinitions).map((id) => [id, 0])),
+  mastery: Object.fromEntries(Object.keys(characters).map((id) => [id, { level: 1, xp: 0 }])),
+  abilityCooldown: 0,
+  activeAbility: "",
+  activeAbilityTimer: 0
+};
+const SPECIALTY_SAVE_KEY = "privacy-detective-specialty-progress-v1";
+const SPECIALTY_LEVEL_CAP = 50;
+let activeSpecialtyTrack = "primary";
+let specialtySaveWarningShown = false;
+
 let equippedWeapon = "pistol";
 const keysTeam = [];
 const player = {
   x: WORLD_WIDTH / 2, y: 1145, r: 14, speed: 220,
-  hp: 100, maxHp: 100, ammo: 12, maxAmmo: 12,
+  hp: 100, maxHp: 100, stamina: 100, ammo: 12, maxAmmo: 12,
   reloading: false, dashCooldown: 0, ultCharge: 100, fireTimer: 0
 };
 
@@ -160,6 +275,9 @@ function addMultiDoorwayWall(building, x, y, length, thickness, openings, openin
     }
     segmentStart = openingAt + openingWidth / 2;
   });
+  specialtyState.activeAbility = "";
+  specialtyState.activeAbilityTimer = 0;
+  specialtyState.abilityCooldown = 0;
   if (length > segmentStart) {
     addWall(building, x, y + segmentStart, thickness, length - segmentStart);
   }
@@ -304,8 +422,9 @@ function screenToWorld(x, y) {
 
 function fireWeapon(angle, damage = weapons[equippedWeapon].damage) {
   const weapon = weapons[equippedWeapon];
+  const stability = getSpecialtyPerks().stability || 0;
   for (let pellet = 0; pellet < weapon.pellets; pellet++) {
-    const spread = (Math.random() - 0.5) * weapon.spread;
+    const spread = (Math.random() - 0.5) * weapon.spread * (1 - Math.min(0.5, stability));
     const shotAngle = angle + spread;
     bullets.push({
       x: player.x, y: player.y,
@@ -338,13 +457,19 @@ window.addEventListener("keydown", (e) => {
 
   keys[e.key.toLowerCase()] = true;
   if (e.code === "Space" && player.dashCooldown <= 0) {
+    if (player.stamina < 25) {
+      showMessage("Need 25 stamina to dash.");
+      return;
+    }
     const target = screenToWorld(mouse.x, mouse.y);
     const angle = Math.atan2(target.y - player.y, target.x - player.x);
     moveActor(player, Math.cos(angle) * 90, Math.sin(angle) * 90);
+    player.stamina -= 25;
     player.dashCooldown = 1.5;
   }
   if (e.key.toLowerCase() === "r") reloadWeapon();
   if (e.key.toLowerCase() === "e") useCharacterAbility();
+  if (e.key.toLowerCase() === "t") activateSpecialtyAbility();
   if (e.key.toLowerCase() === "q" && player.ultCharge >= 100) {
     player.ultCharge = 0;
     for (let i = 0; i < 24; i++) {
@@ -372,15 +497,19 @@ function showMessage(message) {
 }
 
 function damageTaken(amount) {
+  const perks = getSpecialtyPerks();
   const passiveReduction = characters[selectedCharacter].damageReduction;
   const outfitReduction = currentSkin === "army" ? 0.25 : 0;
-  const abilityReduction = abilityState.shieldTimer > 0 ? 0.35 : 0;
-  const reduction = Math.min(0.6, passiveReduction + outfitReduction + abilityReduction);
+  const abilityReduction = abilityState.shieldTimer > 0 ||
+    (specialtyState.activeAbility === "bulwark" && specialtyState.activeAbilityTimer > 0) ? 0.35 : 0;
+  const armorReduction = ((perks.armor || 0) + getAttributeLevel("armor") * 2) * 0.01;
+  const reduction = Math.min(0.6, passiveReduction + outfitReduction +
+    abilityReduction + armorReduction);
   return Math.max(1, amount * (1 - reduction));
 }
 
 function healPlayer(amount) {
-  const healing = Math.round(amount * characters[selectedCharacter].healing);
+  const healing = Math.round(amount * getHealingMultiplier());
   const restored = Math.min(healing, player.maxHp - player.hp);
   player.hp += restored;
   return restored;
@@ -388,9 +517,325 @@ function healPlayer(amount) {
 
 function applyCharacterSelection(id) {
   selectedCharacter = id;
-  player.maxHp = Math.min(160, characters[id].maxHealth + upgradeLevels.health * 20);
+  player.maxHp = Math.min(160, characters[id].maxHealth + upgradeLevels.health * 20 +
+    getAttributeLevel("health") * 5);
   player.hp = Math.min(player.hp, player.maxHp);
+  player.stamina = Math.min(player.stamina, getMaxStamina());
 }
+
+function getAttributeLevel(id) {
+  return specialtyState.attributes[id] || 0;
+}
+
+function getSelectedSpecialties() {
+  return [specialtyState.primary, specialtyState.secondary].filter((id) =>
+    id && Object.prototype.hasOwnProperty.call(specialtyTrees, id)
+  );
+}
+
+function getSpecialtyPerks() {
+  const perks = {};
+  getSelectedSpecialties().forEach((id) => {
+    const levelCount = specialtyState.specialtyLevels[id] || 0;
+    specialtyTrees[id].slice(0, levelCount).forEach(([, , effects]) => {
+      Object.entries(effects).forEach(([key, value]) => {
+        if (typeof value === "number") perks[key] = (perks[key] || 0) + value;
+      });
+    });
+  });
+  return perks;
+}
+
+function getMaxStamina() {
+  return 100 + getAttributeLevel("stamina") * 5 + (getSpecialtyPerks().stamina || 0);
+}
+
+function getHealingMultiplier() {
+  const perks = getSpecialtyPerks();
+  return characters[selectedCharacter].healing * (1 + (perks.healing || 0) +
+    (perks.recovery || 0) + getAttributeLevel("recovery") * 0.03);
+}
+
+function getWeaponDamageMultiplier() {
+  const perks = getSpecialtyPerks();
+  const lowHealthBonus = player.hp <= player.maxHp * 0.5 ? perks.lastStand || 0 : 0;
+  const overdrive = specialtyState.activeAbility === "overdrive" &&
+    specialtyState.activeAbilityTimer > 0 ? 0.75 : 0;
+  return 1 + (perks.damage || 0) + lowHealthBonus + overdrive;
+}
+
+function getLootMultiplier() {
+  const perks = getSpecialtyPerks();
+  return (currentSkin === "fox" ? 1.25 : 1) * (1 + (perks.loot || 0));
+}
+
+function getSupplyMultiplier() {
+  const perks = getSpecialtyPerks();
+  return 1 + (perks.supplies || 0) + getAttributeLevel("carry") * 0.05;
+}
+
+function getDetectionRange() {
+  const perks = getSpecialtyPerks();
+  return visionRange * (1 + (perks.detection || 0) + getAttributeLevel("detection") * 0.03);
+}
+
+function saveSpecialtyProgress() {
+  try {
+    localStorage.setItem(SPECIALTY_SAVE_KEY, JSON.stringify({
+      level: specialtyState.level,
+      xp: specialtyState.xp,
+      upgradePoints: specialtyState.upgradePoints,
+      primary: specialtyState.primary,
+      secondary: specialtyState.secondary,
+      specialtyLevels: specialtyState.specialtyLevels,
+      attributes: specialtyState.attributes,
+      mastery: specialtyState.mastery,
+      cash,
+      selectedCharacter,
+      ownedCharacters: Object.fromEntries(Object.entries(characters).map(([id, character]) => [id, character.owned])),
+      upgradeLevels,
+      weapons: Object.fromEntries(Object.entries(weapons).map(([id, weapon]) => [id, {
+        owned: weapon.owned, magazine: weapon.magazine, damage: weapon.damage
+      }])),
+      ammoInventory,
+      skins: Object.fromEntries(Object.entries(skins).map(([id, skin]) => [id, skin.owned])),
+      equippedWeapon,
+      currentSkin,
+      nukeCount
+    }));
+  } catch (error) {
+    console.warn("Could not save local specialty progress.", error);
+    if (!specialtySaveWarningShown) {
+      specialtySaveWarningShown = true;
+      showMessage("Progress could not be saved in this browser.");
+    }
+  }
+}
+
+function loadSpecialtyProgress() {
+  let saved;
+  try {
+    const raw = localStorage.getItem(SPECIALTY_SAVE_KEY);
+    if (!raw) return;
+    saved = JSON.parse(raw);
+  } catch (error) {
+    console.warn("Could not read local specialty progress.", error);
+    showMessage("Saved progress could not be read; starting with a new development profile.");
+    return;
+  }
+  if (!saved || typeof saved !== "object") {
+    showMessage("Saved progress was invalid; starting with a new development profile.");
+    return;
+  }
+
+  specialtyState.level = Number.isInteger(saved.level)
+    ? Math.max(1, Math.min(SPECIALTY_LEVEL_CAP, saved.level)) : 1;
+  specialtyState.xp = Number.isFinite(saved.xp) ? Math.max(0, saved.xp) : 0;
+  specialtyState.upgradePoints = Number.isInteger(saved.upgradePoints)
+    ? Math.max(0, saved.upgradePoints) : 0;
+  if (Object.prototype.hasOwnProperty.call(specialtyTrees, saved.primary)) specialtyState.primary = saved.primary;
+  if (Object.prototype.hasOwnProperty.call(specialtyTrees, saved.secondary) &&
+      saved.secondary !== specialtyState.primary && specialtyState.level >= 25) {
+    specialtyState.secondary = saved.secondary;
+  }
+  Object.keys(specialtyTrees).forEach((id) => {
+    const value = saved.specialtyLevels?.[id];
+    specialtyState.specialtyLevels[id] = Number.isInteger(value) ? Math.max(0, Math.min(10, value)) : 0;
+  });
+  Object.keys(attributeDefinitions).forEach((id) => {
+    const value = saved.attributes?.[id];
+    specialtyState.attributes[id] = Number.isInteger(value)
+      ? Math.max(0, Math.min(attributeDefinitions[id].max, value)) : 0;
+  });
+  Object.keys(characters).forEach((id) => {
+    const rank = saved.mastery?.[id];
+    if (rank && Number.isInteger(rank.level) && Number.isFinite(rank.xp)) {
+      specialtyState.mastery[id] = {
+        level: Math.max(1, Math.min(10, rank.level)),
+        xp: Math.max(0, rank.xp)
+      };
+    }
+    if (saved.ownedCharacters?.[id] === true) characters[id].owned = true;
+  });
+  Object.keys(upgradeLevels).forEach((id) => {
+    const value = saved.upgradeLevels?.[id];
+    if (Number.isInteger(value)) upgradeLevels[id] = Math.max(0, Math.min(20, value));
+  });
+  Object.keys(weapons).forEach((id) => {
+    const savedWeapon = saved.weapons?.[id];
+    if (!savedWeapon) return;
+    if (savedWeapon.owned === true) weapons[id].owned = true;
+    if (Number.isFinite(savedWeapon.damage)) {
+      weapons[id].damage = Math.max(weapons[id].damage, savedWeapon.damage);
+    }
+    if (Number.isInteger(savedWeapon.magazine)) {
+      weapons[id].magazine = Math.max(0, Math.min(weaponMagazineCapacity(weapons[id]), savedWeapon.magazine));
+    }
+  });
+  Object.keys(ammoInventory).forEach((id) => {
+    const value = saved.ammoInventory?.[id];
+    if (Number.isInteger(value)) ammoInventory[id] = Math.max(0, value);
+  });
+  Object.keys(skins).forEach((id) => {
+    if (saved.skins?.[id] === true) skins[id].owned = true;
+  });
+  if (weapons[saved.equippedWeapon]?.owned) equippedWeapon = saved.equippedWeapon;
+  if (skins[saved.currentSkin]?.owned) currentSkin = saved.currentSkin;
+  if (Number.isInteger(saved.nukeCount)) nukeCount = Math.max(0, saved.nukeCount);
+  player.speed = 220 + upgradeLevels.speed * 25;
+  if (Number.isFinite(saved.cash)) cash = Math.max(0, saved.cash);
+  if (characters[saved.selectedCharacter]?.owned) applyCharacterSelection(saved.selectedCharacter);
+  player.ammo = weapons[equippedWeapon].magazine;
+  player.maxAmmo = weaponMagazineCapacity(weapons[equippedWeapon]);
+}
+
+function progressXpForNextLevel() {
+  return 150 + (specialtyState.level - 1) * 10;
+}
+
+function awardDevelopmentXP(amount) {
+  if (specialtyState.level >= SPECIALTY_LEVEL_CAP) return 0;
+  specialtyState.xp += amount;
+  let levelsGained = 0;
+  while (specialtyState.level < SPECIALTY_LEVEL_CAP &&
+      specialtyState.xp >= progressXpForNextLevel()) {
+    specialtyState.xp -= progressXpForNextLevel();
+    specialtyState.level++;
+    specialtyState.upgradePoints++;
+    levelsGained++;
+  }
+  saveSpecialtyProgress();
+  return levelsGained;
+}
+
+function awardCharacterMasteryXP(amount) {
+  const mastery = specialtyState.mastery[selectedCharacter];
+  if (mastery.level >= 10) return 0;
+  mastery.xp += amount;
+  let ranksGained = 0;
+  while (mastery.level < 10 && mastery.xp >= 200 + (mastery.level - 1) * 100) {
+    mastery.xp -= 200 + (mastery.level - 1) * 100;
+    mastery.level++;
+    ranksGained++;
+  }
+  saveSpecialtyProgress();
+  return ranksGained;
+}
+
+function buySpecialtyUpgrade(id) {
+  const currentLevel = specialtyState.specialtyLevels[id];
+  if (currentLevel >= 10) return;
+  const cost = upgradeCostTable[currentLevel];
+  if (cash < cost.cash || specialtyState.upgradePoints < cost.points) {
+    showMessage(`Level ${currentLevel + 1} needs $${cost.cash} and ${cost.points} UP.`);
+    return;
+  }
+  cash -= cost.cash;
+  specialtyState.upgradePoints -= cost.points;
+  specialtyState.specialtyLevels[id]++;
+  saveSpecialtyProgress();
+  showMessage(`${specialtyNames[id]} level ${currentLevel + 1} unlocked.`);
+}
+
+function buyAttributeUpgrade(id) {
+  const definition = attributeDefinitions[id];
+  if (!definition || specialtyState.attributes[id] >= definition.max) return;
+  if (cash < definition.cash || specialtyState.upgradePoints < definition.points) {
+    showMessage(`${definition.name} needs $${definition.cash} and ${definition.points} UP.`);
+    return;
+  }
+  cash -= definition.cash;
+  specialtyState.upgradePoints -= definition.points;
+  specialtyState.attributes[id]++;
+  applyCharacterSelection(selectedCharacter);
+  if (id === "health") player.hp = Math.min(player.maxHp, player.hp + 5);
+  if (id === "stamina") player.stamina = getMaxStamina();
+  saveSpecialtyProgress();
+  showMessage(`${definition.name} increased to level ${specialtyState.attributes[id]}.`);
+}
+
+function resetDevelopmentBuild() {
+  const resetCost = 1000 + (specialtyState.level - 1) * 300;
+  if (cash < resetCost) {
+    showMessage(`Resetting your build costs $${resetCost}.`);
+    return;
+  }
+  if (!window.confirm(`Reset your specialty and attribute upgrades for $${resetCost}? All spent UP will be refunded.`)) {
+    return;
+  }
+  cash -= resetCost;
+  Object.entries(specialtyState.specialtyLevels).forEach(([id, rank]) => {
+    specialtyState.upgradePoints += upgradeCostTable.slice(0, rank)
+      .reduce((total, cost) => total + cost.points, 0);
+    specialtyState.specialtyLevels[id] = 0;
+  });
+  Object.entries(specialtyState.attributes).forEach(([id, rank]) => {
+    specialtyState.upgradePoints += rank * attributeDefinitions[id].points;
+    specialtyState.attributes[id] = 0;
+  });
+  applyCharacterSelection(selectedCharacter);
+  saveSpecialtyProgress();
+  showMessage(`Build reset. Upgrade Points refunded. Cost: $${resetCost}.`);
+}
+
+function selectSpecialtyTrack(track, id) {
+  if (track === "primary" && Object.prototype.hasOwnProperty.call(specialtyTrees, id)) {
+    if (id === specialtyState.secondary) specialtyState.secondary = specialtyState.primary;
+    specialtyState.primary = id;
+  } else if (track === "secondary" && specialtyState.level >= 25) {
+    specialtyState.secondary = id && id !== specialtyState.primary ? id : null;
+  }
+  saveSpecialtyProgress();
+  renderShop("development");
+}
+
+function activateSpecialtyAbility() {
+  if (specialtyState.activeAbilityTimer > 0) {
+    showMessage(`Specialty ability active for ${Math.ceil(specialtyState.activeAbilityTimer)}s.`);
+    return;
+  }
+  if (specialtyState.abilityCooldown > 0) {
+    showMessage(`Specialty ability ready in ${Math.ceil(specialtyState.abilityCooldown)}s.`);
+    return;
+  }
+  const selected = getSelectedSpecialties();
+  const preferred = specialtyState[activeSpecialtyTrack];
+  const specialtyId = [preferred, ...selected.filter((id) => id !== preferred)]
+    .find((id) => id && specialtyState.specialtyLevels[id] >= 10);
+  if (!specialtyId) {
+    showMessage("Reach level 10 in your primary or secondary specialty to unlock its T ability.");
+    return;
+  }
+
+  const ability = specialtyTrees[specialtyId][9][2].ability;
+  specialtyState.activeAbility = ability;
+  if (ability === "overdrive") specialtyState.activeAbilityTimer = 8;
+  else if (ability === "scan") specialtyState.activeAbilityTimer = 8;
+  else if (ability === "medicalField") {
+    specialtyState.activeAbilityTimer = 8;
+    healPlayer(35);
+  } else if (ability === "bulwark") specialtyState.activeAbilityTimer = 8;
+  else if (ability === "resupply") {
+    const weapon = weapons[equippedWeapon];
+    const capacity = weaponMagazineCapacity(weapon);
+    weapon.magazine = capacity;
+    ammoInventory[weapon.ammoType] += capacity * 2;
+    player.ammo = capacity;
+    showMessage("Emergency Resupply: magazine refilled and reserve ammunition supplied.");
+  } else if (ability === "supplyCache") {
+    const reward = 500 + Math.floor(Math.random() * 501);
+    cash += reward;
+    crates.push({ x: player.x + 36, y: player.y, r: 13, type: "ammo" });
+    showMessage(`Supply Cache found: +$${reward} and an ammo crate.`);
+  }
+  specialtyState.abilityCooldown = 60;
+  saveSpecialtyProgress();
+  if (["overdrive", "scan", "medicalField", "bulwark"].includes(ability)) {
+    showMessage(`${specialtyNames[specialtyId]} ability active for 8s.`);
+  }
+}
+
+loadSpecialtyProgress();
 
 function useCharacterAbility() {
   const character = characters[selectedCharacter];
@@ -400,25 +845,29 @@ function useCharacterAbility() {
   }
 
   const ability = character.ability;
+  const masteryRank = specialtyState.mastery[selectedCharacter].level;
+  const masteryBonus = 1 + (masteryRank - 1) * 0.05;
   if (ability.kind === "heal") {
-    const restored = healPlayer(ability.amount);
+    const restored = healPlayer(ability.amount * masteryBonus);
     if (restored <= 0) {
       showMessage("Health is already full.");
       return;
     }
     showMessage(`${ability.name}: +${restored} health.`);
   } else if (ability.kind === "speed") {
-    abilityState.speedBoost = ability.multiplier;
-    abilityState.speedBoostTimer = ability.duration;
-    showMessage(`${ability.name} active for ${ability.duration}s.`);
+    const duration = ability.duration * (1 + (masteryRank - 1) * 0.03);
+    abilityState.speedBoost = ability.multiplier * masteryBonus;
+    abilityState.speedBoostTimer = duration;
+    showMessage(`${ability.name} active for ${duration.toFixed(1)}s.`);
   } else if (ability.kind === "shield") {
-    abilityState.shieldTimer = ability.duration;
+    abilityState.shieldTimer = ability.duration * (1 + (masteryRank - 1) * 0.03);
     showMessage(`${ability.name} active: damage resistance increased.`);
   } else if (ability.kind === "rapidFire") {
-    abilityState.rapidFireTimer = ability.duration;
-    showMessage(`${ability.name} active for ${ability.duration}s.`);
+    const duration = ability.duration * (1 + (masteryRank - 1) * 0.03);
+    abilityState.rapidFireTimer = duration;
+    showMessage(`${ability.name} active for ${duration.toFixed(1)}s.`);
   }
-  abilityCooldowns[selectedCharacter] = ability.cooldown;
+  abilityCooldowns[selectedCharacter] = ability.cooldown * (1 - (masteryRank - 1) * 0.015);
 }
 
 function buyUpgrade(stat) {
@@ -441,7 +890,8 @@ function buyUpgrade(stat) {
     Object.values(weapons).forEach((weapon) => { weapon.damage += 5; });
   }
   if (stat === "health") {
-    player.maxHp = Math.min(160, characters[selectedCharacter].maxHealth + upgradeLevels.health * 20);
+    player.maxHp = Math.min(160, characters[selectedCharacter].maxHealth +
+      upgradeLevels.health * 20 + getAttributeLevel("health") * 5);
     player.hp = Math.min(player.maxHp, player.hp + 20);
   }
   if (stat === "ammo") {
@@ -449,6 +899,7 @@ function buyUpgrade(stat) {
     player.ammo += 4;
     weapons[equippedWeapon].magazine = player.ammo;
   }
+  saveSpecialtyProgress();
   showMessage(`${stat} upgraded! Next cost: $${cost + 15}`);
 }
 
@@ -480,13 +931,14 @@ function reloadWeapon() {
     ammoInventory[reloadingWeapon.ammoType] -= loaded;
     reloadingWeapon.magazine += loaded;
     reloadingWeapon.reloading = false;
+    saveSpecialtyProgress();
     if (equippedWeapon === weaponId) {
       player.ammo = reloadingWeapon.magazine;
       player.maxAmmo = weaponMagazineCapacity(reloadingWeapon);
       player.reloading = false;
       showMessage(`${ammoCatalog[reloadingWeapon.ammoType].name} reloaded: +${loaded}`);
     }
-  }, 900);
+  }, 900 * Math.max(0.55, 1 - (getSpecialtyPerks().reload || 0)));
 }
 
 function showShop() {
@@ -510,12 +962,155 @@ function closeShop() {
   document.getElementById("shop-open").focus();
 }
 
+function addDevelopmentCard(titleText, descriptionText, action, item, control) {
+  const card = document.createElement("article");
+  card.className = "shop-card";
+  const title = document.createElement("h2");
+  title.textContent = titleText;
+  const description = document.createElement("p");
+  description.textContent = descriptionText;
+  card.append(title, description);
+  if (control) card.append(control);
+  if (action) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "shop-action";
+    button.dataset.action = action;
+    button.dataset.item = item;
+    card.append(button);
+  }
+  shopItems.append(card);
+}
+
+function renderDevelopmentShop() {
+  const xpNeeded = progressXpForNextLevel();
+  const xpProgress = specialtyState.level >= SPECIALTY_LEVEL_CAP
+    ? 100 : Math.min(100, (specialtyState.xp / xpNeeded) * 100);
+  const xpDescription = specialtyState.level >= SPECIALTY_LEVEL_CAP
+    ? "Maximum development level reached."
+    : `XP: ${specialtyState.xp}/${xpNeeded}. Earn XP by defeating enemies and bosses.`;
+  addDevelopmentCard(
+    `Player Development — Level ${specialtyState.level}/${SPECIALTY_LEVEL_CAP}`,
+    `${specialtyState.upgradePoints} Upgrade Points (UP) | ${xpDescription} Each development level grants 1 UP. A second specialty unlocks at level 25.`,
+    null,
+    null
+  );
+  const progress = document.createElement("progress");
+  progress.className = "development-progress";
+  progress.max = 100;
+  progress.value = xpProgress;
+  shopItems.lastElementChild.append(progress);
+
+  const trackControl = document.createElement("select");
+  trackControl.className = "development-select";
+  trackControl.setAttribute("aria-label", "Specialty tree to upgrade");
+  [["primary", `Primary: ${specialtyNames[specialtyState.primary]}`],
+    ["secondary", specialtyState.secondary
+      ? `Secondary: ${specialtyNames[specialtyState.secondary]}`
+      : specialtyState.level >= 25 ? "Choose a secondary specialty" : "Secondary unlocks at level 25"]]
+    .forEach(([value, label]) => {
+      const option = document.createElement("option");
+      option.value = value;
+      option.textContent = label;
+      option.disabled = value === "secondary" && specialtyState.level < 25;
+      option.selected = activeSpecialtyTrack === value;
+      trackControl.append(option);
+    });
+  trackControl.addEventListener("change", () => {
+    activeSpecialtyTrack = trackControl.value;
+    renderShop("development");
+  });
+  const selectedId = activeSpecialtyTrack === "primary"
+    ? specialtyState.primary : specialtyState.secondary;
+  const specialtyControl = document.createElement("select");
+  specialtyControl.className = "development-select";
+  specialtyControl.setAttribute("aria-label", `${activeSpecialtyTrack} specialty`);
+  const options = activeSpecialtyTrack === "primary"
+    ? Object.keys(specialtyTrees)
+    : [null, ...Object.keys(specialtyTrees).filter((id) => id !== specialtyState.primary)];
+  options.forEach((id) => {
+    const option = document.createElement("option");
+    option.value = id || "";
+    option.textContent = id ? specialtyNames[id] : "No secondary specialty";
+    option.selected = id === (activeSpecialtyTrack === "primary" ? specialtyState.primary : specialtyState.secondary);
+    specialtyControl.append(option);
+  });
+  specialtyControl.disabled = activeSpecialtyTrack === "secondary" && specialtyState.level < 25;
+  specialtyControl.addEventListener("change", () => {
+    selectSpecialtyTrack(activeSpecialtyTrack, specialtyControl.value);
+  });
+  addDevelopmentCard(
+    "Specialty Loadout",
+    "Choose the tree whose T ability is active, then choose its primary or secondary specialty. A secondary unlocks at development level 25; upgrades stay separate for all six trees.",
+    null,
+    null,
+    trackControl
+  );
+  shopItems.lastElementChild.append(specialtyControl);
+
+  if (!selectedId) {
+    addDevelopmentCard(
+      "Secondary Specialty",
+      "Choose a secondary specialty above, or reach development level 25 to unlock this slot."
+    );
+  } else {
+    const specialtyLevel = specialtyState.specialtyLevels[selectedId] || 0;
+    specialtyTrees[selectedId].forEach(([name, effect], index) => {
+      const unlocked = index < specialtyLevel;
+      const next = index === specialtyLevel && specialtyLevel < 10;
+      const cost = upgradeCostTable[index];
+      const stateText = unlocked ? "Unlocked."
+        : next ? `Available now. Cost: $${cost.cash} and ${cost.points} UP.`
+          : `Locked. Cost: $${cost.cash} and ${cost.points} UP.`;
+      addDevelopmentCard(
+        `${specialtyNames[selectedId]} ${index + 1}/10 — ${name}`,
+        `${effect}. ${stateText}`,
+        next ? "specialty-upgrade" : null,
+        next ? selectedId : null
+      );
+    });
+  }
+
+  Object.entries(attributeDefinitions).forEach(([id, definition]) => {
+    const rank = specialtyState.attributes[id];
+    const capped = rank >= definition.max;
+    addDevelopmentCard(
+      `${definition.name} — ${rank}/${definition.max}`,
+      `${definition.description}${capped ? " Maximum reached." : ` Next level costs $${definition.cash} and ${definition.points} UP.`}`,
+      capped ? null : "attribute-upgrade",
+      id
+    );
+  });
+
+  const mastery = specialtyState.mastery[selectedCharacter];
+  const masteryXpNeeded = mastery.level >= 10 ? 0 : 200 + (mastery.level - 1) * 100;
+  addDevelopmentCard(
+    `${characters[selectedCharacter].name} Mastery — ${mastery.level}/10`,
+    mastery.level >= 10
+      ? "Mastered. Character ability bonuses are at their maximum."
+      : `Earn ${masteryXpNeeded - mastery.xp} more mastery XP with this character to improve its ability. Defeats grant 50 XP; bosses grant 250 XP.`
+  );
+  const resetCost = 1000 + (specialtyState.level - 1) * 300;
+  addDevelopmentCard(
+    "Reset Build",
+    `Refund all specialty and attribute UP. Your development XP and character mastery remain. Cost: $${resetCost}.`,
+    "reset-development",
+    "build"
+  );
+}
+
 function renderShop(category) {
   activeShopCategory = category;
   document.querySelectorAll(".shop-tab").forEach((tab) => {
     tab.setAttribute("aria-selected", String(tab.dataset.category === category));
   });
   shopItems.replaceChildren();
+  shopItems.scrollTop = 0;
+  if (category === "development") {
+    renderDevelopmentShop();
+    updateShopState();
+    return;
+  }
 
   const entries = category === "guns"
     ? Object.entries(weapons).map(([id, weapon]) => ({
@@ -526,7 +1121,7 @@ function renderShop(category) {
     : category === "species"
       ? Object.entries(characters).map(([id, character]) => ({
         action: "character", id, name: character.name,
-        description: `${character.species} | ${character.rarity} | ${character.passive} | Weakness: ${character.weakness} | Active: ${character.ability.name} (${character.ability.cooldown}s cooldown) | ${character.maxHealth} HP, ${Math.round((character.speed - 1) * 100)}% speed`,
+        description: `${character.species} | ${character.rarity} | Mastery ${specialtyState.mastery[id].level}/10 | ${character.passive} | Weakness: ${character.weakness} | Active: ${character.ability.name} (${character.ability.cooldown}s cooldown) | ${character.maxHealth} HP, ${Math.round((character.speed - 1) * 100)}% speed`,
         cost: character.cost
       }))
       : category === "skins"
@@ -569,6 +1164,30 @@ function renderShop(category) {
 }
 
 function shopActionState(action, item) {
+  if (action === "specialty-upgrade") {
+    const rank = specialtyState.specialtyLevels[item];
+    if (rank >= 10) return { label: "Mastered", cost: 0, disabled: true };
+    const cost = upgradeCostTable[rank];
+    return {
+      label: `Unlock level ${rank + 1} — $${cost.cash} + ${cost.points} UP`,
+      cost: cost.cash,
+      disabled: cash < cost.cash || specialtyState.upgradePoints < cost.points
+    };
+  }
+  if (action === "attribute-upgrade") {
+    const definition = attributeDefinitions[item];
+    const rank = specialtyState.attributes[item];
+    return {
+      label: `Upgrade — $${definition.cash} + ${definition.points} UP`,
+      cost: definition.cash,
+      disabled: rank >= definition.max || cash < definition.cash ||
+        specialtyState.upgradePoints < definition.points
+    };
+  }
+  if (action === "reset-development") {
+    const cost = 1000 + (specialtyState.level - 1) * 300;
+    return { label: `Refund build — $${cost}`, cost, disabled: cash < cost };
+  }
   if (action === "character") {
     const character = characters[item];
     if (character.owned) return {
@@ -614,6 +1233,7 @@ function buyAmmo(ammoType) {
   }
   cash -= ammo.cost;
   ammoInventory[ammoType] += ammo.packSize;
+  saveSpecialtyProgress();
   showMessage(`Bought ${ammo.packSize} ${ammo.name.toLowerCase()}. Reserve: ${ammoInventory[ammoType]}`);
 }
 
@@ -633,13 +1253,14 @@ function buyCharacter(id) {
   abilityState.shieldTimer = 0;
   abilityState.rapidFireTimer = 0;
   applyCharacterSelection(id);
+  saveSpecialtyProgress();
   showMessage(`${character.name} selected. Press E to use ${character.ability.name}.`);
 }
 
 function updateShopState() {
   if (!shopOpen) return;
   shopCash.textContent = `Cash: $${cash}`;
-  shopInventory.textContent = `Character: ${characters[selectedCharacter].name} | Species unlocked: ${Object.values(characters).filter((character) => character.owned).length}/${Object.keys(characters).length} | Weapons: ${Object.values(weapons).filter((weapon) => weapon.owned).length} | Ammo: Pistol ${ammoInventory.pistol}, Shells ${ammoInventory.shells}, SMG ${ammoInventory.smg}, Rifle ${ammoInventory.rifle} | Nukes: ${nukeCount} | Keys: ${keysTeam.length}/3`;
+  shopInventory.textContent = `Character: ${characters[selectedCharacter].name} | Development level ${specialtyState.level} | UP: ${specialtyState.upgradePoints} | Species unlocked: ${Object.values(characters).filter((character) => character.owned).length}/${Object.keys(characters).length} | Weapons: ${Object.values(weapons).filter((weapon) => weapon.owned).length} | Ammo: Pistol ${ammoInventory.pistol}, Shells ${ammoInventory.shells}, SMG ${ammoInventory.smg}, Rifle ${ammoInventory.rifle} | Nukes: ${nukeCount} | Keys: ${keysTeam.length}/3`;
   shopItems.querySelectorAll(".shop-action").forEach((button) => {
     const state = shopActionState(button.dataset.action, button.dataset.item);
     button.textContent = state.label;
@@ -666,6 +1287,9 @@ shopItems.addEventListener("click", (event) => {
   else if (action === "medkit") buyMedkit();
   else if (action === "nuke") buyItem("nuke");
   else if (action === "keys") hireKeys();
+  else if (action === "specialty-upgrade") buySpecialtyUpgrade(item);
+  else if (action === "attribute-upgrade") buyAttributeUpgrade(item);
+  else if (action === "reset-development") resetDevelopmentBuild();
   renderShop(activeShopCategory);
 });
 
@@ -680,6 +1304,7 @@ function hireKeys() {
   }
   const firstHire = keysTeam.length === 0;
   cash -= 300;
+  saveSpecialtyProgress();
   if (firstHire) keyWageTimer = 60;
   keyHireCount++;
   keysTeam.push({
@@ -704,6 +1329,7 @@ function updateKeys(dt) {
     const wages = keysTeam.length * 20;
     if (cash >= wages) {
       cash -= wages;
+      saveSpecialtyProgress();
       keyWageTimer = 60;
       showMessage(`Paid $${wages} wages to your Keys team.`);
     } else {
@@ -737,7 +1363,9 @@ function updateKeys(dt) {
         x: ally.x, y: ally.y,
         vx: Math.cos(ally.angle) * 650,
         vy: Math.sin(ally.angle) * 650,
-        life: 1.4, damage: ally.damage, color: ally.color, owner: "ally"
+        life: 1.4,
+        damage: ally.damage * (1 + (getSpecialtyPerks().allyDamage || 0)),
+        color: ally.color, owner: "ally"
       });
       ally.fireTimer = 0.55;
     }
@@ -757,6 +1385,7 @@ function buyItem(item) {
     }
     cash -= 100000;
     nukeCount++;
+    saveSpecialtyProgress();
     showMessage(`Nuke purchased! ${nukeCount} ready. Type "nuke" to launch it.`);
     return;
   }
@@ -776,6 +1405,7 @@ function buyItem(item) {
     weapon.owned = true;
     weapon.magazine = weaponMagazineCapacity(weapon);
     equipWeapon(item);
+    saveSpecialtyProgress();
     showMessage(`${weapon.name} purchased and equipped`);
     return;
   }
@@ -784,6 +1414,7 @@ function buyItem(item) {
     const skin = skins[item];
     if (skin.owned) {
       currentSkin = item;
+      saveSpecialtyProgress();
       showMessage(`${item} skin equipped: ${skin.perk}`);
       return;
     }
@@ -794,6 +1425,7 @@ function buyItem(item) {
     cash -= skin.cost;
     skin.owned = true;
     currentSkin = item;
+    saveSpecialtyProgress();
     showMessage(`${item} skin purchased: ${skin.perk}`);
     return;
   }
@@ -806,6 +1438,7 @@ function equipWeapon(item) {
   player.maxAmmo = weaponMagazineCapacity(weapon);
   player.ammo = weapon.magazine;
   player.reloading = weapon.reloading;
+  saveSpecialtyProgress();
 }
 
 function launchNuke() {
@@ -824,6 +1457,7 @@ function launchNuke() {
     }
   }
   explosions.push({ x: player.x, y: player.y, radius: 950, life: 1.2, duration: 1.2, nuke: true });
+  saveSpecialtyProgress();
   showMessage("NUKE! All regular enemies eliminated; bosses take heavy damage.");
 }
 
@@ -972,13 +1606,16 @@ function defeatBoss(index) {
   if (!boss || !boss.isBoss) return;
   enemies.splice(index, 1);
   bossActive = false;
-  const reward = (boss.finalBoss ? 25000 : 1000 + level * 50) *
-    (currentSkin === "fox" ? 1.25 : 1);
+  const reward = (boss.finalBoss ? 25000 : 1000 + level * 50) * getLootMultiplier();
   const paidReward = Math.floor(reward);
   cash += paidReward;
   kills++;
+  const developmentLevels = awardDevelopmentXP(250);
+  const masteryLevels = awardCharacterMasteryXP(250);
+  specialtyState.upgradePoints++;
   player.ultCharge = 100;
-  showMessage(`${boss.finalBoss ? "Final boss defeated" : "Boss defeated"}! +$${paidReward}`);
+  showMessage(`${boss.finalBoss ? "Final boss defeated" : "Boss defeated"}! +$${paidReward}, +250 XP, +1 UP${developmentLevels ? `, development level ${specialtyState.level}` : ""}${masteryLevels ? `, ${characters[selectedCharacter].name} mastery ${specialtyState.mastery[selectedCharacter].level}` : ""}`);
+  saveSpecialtyProgress();
   if (boss.finalBoss) {
     if (mapId === 0) {
       unlockAshfallMap();
@@ -1001,6 +1638,7 @@ function buyMedkit() {
   }
   cash -= 5;
   const restored = healPlayer(40);
+  saveSpecialtyProgress();
   showMessage(`Medkit used: +${restored} health for $5`);
 }
 
@@ -1062,16 +1700,23 @@ function killEnemy(index) {
   enemies.splice(index, 1);
   kills++;
   const baseBounty = 12 + Math.floor(Math.random() * 9) + Math.min(level, 50) * 2;
-  const bounty = Math.floor(baseBounty * (currentSkin === "fox" ? 1.25 : 1));
+  const bounty = Math.floor(baseBounty * getLootMultiplier());
   cash += bounty;
+  const developmentLevels = awardDevelopmentXP(50);
+  const masteryLevels = awardCharacterMasteryXP(50);
   levelKills++;
   player.ultCharge = Math.min(100, player.ultCharge + 10);
   const finalLevel = mapId === 0 ? 101 : 150;
   if (levelKills >= 5 && level < finalLevel) {
     advanceLevel();
   } else {
-    showMessage(`Enemy defeated: +$${bounty} bounty | ${kills} total kills`);
+    const developmentMessage = developmentLevels
+      ? ` | Development level ${specialtyState.level} (+${developmentLevels} UP)` : "";
+    const masteryMessage = masteryLevels
+      ? ` | ${characters[selectedCharacter].name} mastery ${specialtyState.mastery[selectedCharacter].level}` : "";
+    showMessage(`Enemy defeated: +$${bounty} | +50 XP${developmentMessage}${masteryMessage}`);
   }
+  saveSpecialtyProgress();
 }
 
 function detonateCrate(crate) {
@@ -1206,7 +1851,15 @@ function loop(now) {
   abilityState.speedBoostTimer = Math.max(0, abilityState.speedBoostTimer - dt);
   abilityState.shieldTimer = Math.max(0, abilityState.shieldTimer - dt);
   abilityState.rapidFireTimer = Math.max(0, abilityState.rapidFireTimer - dt);
+  specialtyState.abilityCooldown = Math.max(0, specialtyState.abilityCooldown - dt);
+  specialtyState.activeAbilityTimer = Math.max(0, specialtyState.activeAbilityTimer - dt);
   if (abilityState.speedBoostTimer === 0) abilityState.speedBoost = 1;
+  player.stamina = Math.min(getMaxStamina(), player.stamina +
+    12 * (1 + (getSpecialtyPerks().staminaRecovery || 0) + getAttributeLevel("recovery") * 0.03) * dt);
+  if (specialtyState.activeAbility === "medicalField" &&
+      specialtyState.activeAbilityTimer > 0 && player.hp < player.maxHp) {
+    player.hp = Math.min(player.maxHp, player.hp + 2.5 * getHealingMultiplier() * dt);
+  }
 
   let dx = 0, dy = 0;
   if (keys["w"]) dy -= 1;
@@ -1217,7 +1870,13 @@ function loop(now) {
     const length = Math.hypot(dx, dy);
     const character = characters[selectedCharacter];
     const outfitSpeed = currentSkin === "furry" ? 1.2 : 1;
-    const speed = player.speed * Math.min(1.35, character.speed * outfitSpeed * abilityState.speedBoost);
+    const perks = getSpecialtyPerks();
+    const sprinting = keys.shift && player.stamina > 0;
+    if (sprinting) player.stamina = Math.max(0, player.stamina - 24 * dt);
+    const sprintMultiplier = sprinting ? 1.5 : 1;
+    const trainingMultiplier = 1 + (perks.movement || 0) + getAttributeLevel("movement") * 0.02;
+    const speed = player.speed * Math.min(1.6,
+      character.speed * outfitSpeed * abilityState.speedBoost * trainingMultiplier * sprintMultiplier);
     moveActor(player, (dx / length) * speed * dt, (dy / length) * speed * dt);
   }
 
@@ -1229,13 +1888,15 @@ function loop(now) {
   const aim = screenToWorld(mouse.x, mouse.y);
   if (!shopOpen && mouse.down && player.fireTimer <= 0 && player.ammo > 0 && !player.reloading) {
     const angle = Math.atan2(aim.y - player.y, aim.x - player.x);
-    fireWeapon(angle);
+    fireWeapon(angle, weapons[equippedWeapon].damage * getWeaponDamageMultiplier());
     player.ammo--;
     weapons[equippedWeapon].magazine = player.ammo;
     const characterFireRate = characters[selectedCharacter].fireRate;
+    const overdriveFireRate = specialtyState.activeAbility === "overdrive" &&
+      specialtyState.activeAbilityTimer > 0 ? 0.75 : 1;
     const abilityFireRate = abilityState.rapidFireTimer > 0 ? 0.65 : 1;
     player.fireTimer = weapons[equippedWeapon].fireRate *
-      (currentSkin === "neon" ? 0.8 : 1) * characterFireRate * abilityFireRate;
+      (currentSkin === "neon" ? 0.8 : 1) * characterFireRate * abilityFireRate * overdriveFireRate;
   }
 
   spawnTimer -= dt;
@@ -1278,6 +1939,7 @@ function loop(now) {
       }
       cash -= 5;
       const restored = healPlayer(40);
+      saveSpecialtyProgress();
       crates.splice(i, 1);
       showMessage(`Medkit crate: +${restored} health for $5`);
       continue;
@@ -1285,12 +1947,14 @@ function loop(now) {
     crates.splice(i, 1);
     if (crate.type === "ammo") {
       const ammoType = weapons[equippedWeapon].ammoType;
-      const gained = 12;
+      const gained = Math.floor(12 * getSupplyMultiplier());
       ammoInventory[ammoType] += gained;
+      saveSpecialtyProgress();
       showMessage(`Ammo crate: +${gained} ${ammoCatalog[ammoType].name.toLowerCase()} to reserve`);
     } else if (crate.type === "cash") {
-      const found = 10 + Math.floor(Math.random() * 21);
+      const found = Math.floor((10 + Math.floor(Math.random() * 21)) * getLootMultiplier());
       cash += found;
+      saveSpecialtyProgress();
       showMessage(`Cash crate: +$${found} | Use "upgrade speed" at the terminal`);
     } else {
       detonateCrate(crate);
@@ -1302,7 +1966,8 @@ function loop(now) {
     if (!enemy) continue;
     const distance = Math.hypot(player.x - enemy.x, player.y - enemy.y);
     const toPlayer = Math.atan2(player.y - enemy.y, player.x - enemy.x);
-    const canSeePlayer = (enemy.isBoss || distance <= visionRange) &&
+    const enemyVisionRange = visionRange * (1 - (getSpecialtyPerks().stealth || 0));
+    const canSeePlayer = (enemy.isBoss || distance <= enemyVisionRange) &&
       Math.abs(angleDifference(toPlayer, enemy.angle)) <= visionHalfAngle &&
       !lineBlocked(enemy.x, enemy.y, player.x, player.y);
 
@@ -1406,6 +2071,15 @@ function loop(now) {
 
   crates.forEach(drawCrate);
   enemies.forEach((enemy) => {
+    if (specialtyState.activeAbility === "scan" &&
+        specialtyState.activeAbilityTimer > 0 &&
+        Math.hypot(enemy.x - player.x, enemy.y - player.y) <= getDetectionRange() * 1.6) {
+      ctx.beginPath();
+      ctx.arc(enemy.x, enemy.y, enemy.r + 10, 0, Math.PI * 2);
+      ctx.strokeStyle = "#70e7ff";
+      ctx.lineWidth = 3;
+      ctx.stroke();
+    }
     ctx.beginPath();
     ctx.moveTo(enemy.x, enemy.y);
     ctx.arc(enemy.x, enemy.y, visionRange, enemy.angle - visionHalfAngle, enemy.angle + visionHalfAngle);
@@ -1516,7 +2190,7 @@ function loop(now) {
 
   const message = gameWon ? statusMessage : statusTimer > 0
     ? statusMessage
-    : 'WASD move | Mouse shoot | Space dash | R reload | E ability | Q special | ~ store';
+    : 'WASD move | Shift sprint | Mouse shoot | Space dash | R reload | E character ability | T specialty ability | Q special | ~ store';
   const mapName = mapId === 0 ? "Greenvale" : "Ashfall Wastes";
   const activeWeapon = weapons[equippedWeapon];
   const ammoStatus = player.reloading ? "RELOADING..." : `${player.ammo}/${player.maxAmmo} | reserve ${ammoInventory[activeWeapon.ammoType]}`;
@@ -1524,7 +2198,10 @@ function loop(now) {
   const abilityStatus = abilityCooldowns[selectedCharacter] > 0
     ? `${activeCharacter.ability.name}: ${Math.ceil(abilityCooldowns[selectedCharacter])}s`
     : `${activeCharacter.ability.name}: READY`;
-  hud.innerHTML = `${mapName} | LVL: ${level} (${levelKills}/5) | HP: ${Math.ceil(player.hp)}/${player.maxHp} | ${activeWeapon.name}: ${ammoStatus} | ULT [Q]: ${player.ultCharge}% | CASH: $${cash} | KILLS: ${kills} | KEYS: ${keysTeam.length} | NUKES: ${nukeCount} | ${activeCharacter.name} | OUTFIT: ${currentSkin} | E: ${abilityStatus}<br>${message}`;
+  const specialtyAbilityStatus = specialtyState.activeAbilityTimer > 0
+    ? `ACTIVE ${Math.ceil(specialtyState.activeAbilityTimer)}s`
+    : specialtyState.abilityCooldown > 0 ? `${Math.ceil(specialtyState.abilityCooldown)}s` : "READY";
+  hud.innerHTML = `${mapName} | LVL: ${level} (${levelKills}/5) | DEV: ${specialtyState.level} (${specialtyState.upgradePoints} UP) | HP: ${Math.ceil(player.hp)}/${player.maxHp} | STA: ${Math.ceil(player.stamina)}/${getMaxStamina()} | ${activeWeapon.name}: ${ammoStatus} | ULT [Q]: ${player.ultCharge}% | CASH: $${cash} | KILLS: ${kills} | KEYS: ${keysTeam.length} | NUKES: ${nukeCount} | ${activeCharacter.name} | OUTFIT: ${currentSkin} | E: ${abilityStatus} | T: ${specialtyAbilityStatus}<br>${message}`;
   updateShopState();
   requestAnimationFrame(loop);
 }
