@@ -19,6 +19,12 @@ let bossMusicBeat = 0;
 let ambientMusicTimer = null;
 let ambientMusicGain = null;
 let ambientMusicBeat = 0;
+let deathMusicTimer = null;
+let deathMusicGain = null;
+let deathMusicBeat = 0;
+let victoryMusicTimer = null;
+let victoryMusicGain = null;
+let victoryMusicBeat = 0;
 let keysSpotChantCooldown = 0;
 let keysKillChantCooldown = 0;
 let gameSoundsEnabled = true;
@@ -51,11 +57,17 @@ function initializeGameAudio() {
   }
   if (gameAudio.state === "suspended") {
     gameAudio.resume().then(() => {
-      if (bossActive) startBossMusic();
+      if (playerDead) startDeathMusic();
+      else if (gameWon) startVictoryMusic();
+      else if (bossActive) startBossMusic();
       else startAmbientMusic();
     }).catch(() => {
       showMessage("Sound could not start. Try toggling sound again.");
     });
+  } else if (playerDead) {
+    startDeathMusic();
+  } else if (gameWon) {
+    startVictoryMusic();
   } else if (bossActive) {
     startBossMusic();
   } else {
@@ -132,23 +144,109 @@ function startBossMusic() {
   if (!gameSoundsEnabled || !bossActive || !gameAudio || gameAudio.state !== "running" ||
       bossMusicTimer !== null) return;
   stopAmbientMusic();
+  stopDeathMusic();
+  stopVictoryMusic();
   bossMusicGain = gameAudio.createGain();
-  bossMusicGain.gain.value = 0.7;
+  const profiles = {
+    25: { melody: [220, 261.63, 293.66, 349.23, 329.63, 293.66, 261.63, 196], interval: 320, volume: 0.7, waveform: "triangle" },
+    50: { melody: [196, 233.08, 277.18, 233.08, 311.13, 277.18, 233.08, 174.61], interval: 285, volume: 0.75, waveform: "square" },
+    75: { melody: [164.81, 196, 246.94, 196, 293.66, 246.94, 196, 146.83], interval: 250, volume: 0.82, waveform: "sawtooth" },
+    101: { melody: [130.81, 155.56, 196, 233.08, 196, 155.56, 130.81, 116.54], interval: 220, volume: 0.9, waveform: "sawtooth" },
+    125: { melody: [184.99, 220, 261.63, 311.13, 261.63, 220, 196, 164.81], interval: 270, volume: 0.78, waveform: "square" },
+    150: { melody: [110, 130.81, 164.81, 196, 164.81, 130.81, 110, 98], interval: 200, volume: 0.95, waveform: "sawtooth" }
+  };
+  const profile = profiles[level] || profiles[25];
+  bossMusicGain.gain.value = profile.volume;
   bossMusicGain.connect(gameAudioMaster);
-  const melody = [220, 261.63, 293.66, 349.23, 329.63, 293.66, 261.63, 196];
   bossMusicBeat = 0;
   const playBeat = () => {
     if (!gameSoundsEnabled || !bossActive || !gameAudio || gameAudio.state !== "running") {
       stopBossMusic();
       return;
     }
-    const note = melody[bossMusicBeat % melody.length];
-    playMusicNote(bossMusicGain, note, 0.26, 0.23);
-    if (bossMusicBeat % 4 === 0) playMusicNote(bossMusicGain, note / 2, 0.42, 0.25, "sawtooth");
+    const note = profile.melody[bossMusicBeat % profile.melody.length];
+    playMusicNote(bossMusicGain, note, profile.interval / 1000 * 0.82, 0.23, profile.waveform);
+    if (bossMusicBeat % 4 === 0) playMusicNote(bossMusicGain, note / 2, profile.interval / 1000 * 1.3, 0.25, "sawtooth");
     bossMusicBeat++;
   };
   playBeat();
-  bossMusicTimer = setInterval(playBeat, 320);
+  bossMusicTimer = setInterval(playBeat, profile.interval);
+}
+
+function stopDeathMusic() {
+  if (deathMusicTimer !== null) {
+    clearInterval(deathMusicTimer);
+    deathMusicTimer = null;
+  }
+  if (deathMusicGain && gameAudio) {
+    deathMusicGain.gain.setTargetAtTime(0, gameAudio.currentTime, 0.1);
+    const oldGain = deathMusicGain;
+    setTimeout(() => oldGain.disconnect(), 700);
+    deathMusicGain = null;
+  }
+}
+
+function startDeathMusic() {
+  if (!gameSoundsEnabled || !playerDead || !gameAudio || gameAudio.state !== "running" ||
+      deathMusicTimer !== null) return;
+  stopAmbientMusic();
+  stopBossMusic();
+  stopVictoryMusic();
+  deathMusicGain = gameAudio.createGain();
+  deathMusicGain.gain.value = 0.5;
+  deathMusicGain.connect(gameAudioMaster);
+  const melody = [196, 174.61, 146.83, 130.81, 110, 98];
+  deathMusicBeat = 0;
+  const playBeat = () => {
+    if (!gameSoundsEnabled || !playerDead || !gameAudio || gameAudio.state !== "running") {
+      stopDeathMusic();
+      return;
+    }
+    const note = melody[deathMusicBeat % melody.length];
+    playMusicNote(deathMusicGain, note, 0.52, 0.15, "triangle");
+    if (deathMusicBeat % 2 === 0) playMusicNote(deathMusicGain, note / 2, 0.72, 0.1, "sine");
+    deathMusicBeat++;
+  };
+  playBeat();
+  deathMusicTimer = setInterval(playBeat, 620);
+}
+
+function stopVictoryMusic() {
+  if (victoryMusicTimer !== null) {
+    clearInterval(victoryMusicTimer);
+    victoryMusicTimer = null;
+  }
+  if (victoryMusicGain && gameAudio) {
+    victoryMusicGain.gain.setTargetAtTime(0, gameAudio.currentTime, 0.12);
+    const oldGain = victoryMusicGain;
+    setTimeout(() => oldGain.disconnect(), 700);
+    victoryMusicGain = null;
+  }
+}
+
+function startVictoryMusic() {
+  if (!gameSoundsEnabled || !gameWon || !gameAudio || gameAudio.state !== "running" ||
+      victoryMusicTimer !== null) return;
+  stopAmbientMusic();
+  stopBossMusic();
+  stopDeathMusic();
+  victoryMusicGain = gameAudio.createGain();
+  victoryMusicGain.gain.value = 0.55;
+  victoryMusicGain.connect(gameAudioMaster);
+  const melody = [261.63, 329.63, 392, 523.25, 392, 329.63, 440, 523.25];
+  victoryMusicBeat = 0;
+  const playBeat = () => {
+    if (!gameSoundsEnabled || !gameWon || !gameAudio || gameAudio.state !== "running") {
+      stopVictoryMusic();
+      return;
+    }
+    const note = melody[victoryMusicBeat % melody.length];
+    playMusicNote(victoryMusicGain, note, 0.34, 0.12, "triangle");
+    if (victoryMusicBeat % 4 === 0) playMusicNote(victoryMusicGain, note / 2, 0.6, 0.08, "sine");
+    victoryMusicBeat++;
+  };
+  playBeat();
+  victoryMusicTimer = setInterval(playBeat, 380);
 }
 
 function playGameSound(name, detail = "", volumeScale = 1) {
@@ -305,6 +403,8 @@ function toggleGameSound() {
     gameAudioMaster.gain.setTargetAtTime(0, gameAudio.currentTime, 0.02);
     stopBossMusic();
     stopAmbientMusic();
+    stopDeathMusic();
+    stopVictoryMusic();
     if ("speechSynthesis" in window) window.speechSynthesis.cancel();
   }
   if (gameSoundsEnabled && gameAudioMaster && gameAudio) {
@@ -378,6 +478,13 @@ let keyHireCount = 0;
 let keyWageTimer = 60;
 let statusMessage = "WASD move | Mouse shoot | Space dash | R reload | Q special";
 let statusTimer = 0;
+let playerDead = false;
+let deathTimer = 0;
+let checkpoint = null;
+let defeatedBossLevels = new Set();
+const CHECKPOINT_SAVE_KEY = "privacy-detective-checkpoint-v1";
+const announcement = { text: "", subtext: "", timer: 0, duration: 0, color: "#fff" };
+let checkpointWarningShown = false;
 let selectedCharacter = "ranger";
 const abilityState = { cooldown: 0, speedBoost: 1, speedBoostTimer: 0, shieldTimer: 0, rapidFireTimer: 0 };
 
@@ -854,6 +961,127 @@ window.addEventListener("blur", () => {
 function showMessage(message) {
   statusMessage = message;
   statusTimer = 4;
+}
+
+function showAnnouncement(text, subtext = "", duration = 3.2, color = "#fff") {
+  announcement.text = text;
+  announcement.subtext = subtext;
+  announcement.timer = duration;
+  announcement.duration = duration;
+  announcement.color = color;
+}
+
+function createCheckpoint() {
+  return {
+    version: 1,
+    mapId,
+    level,
+    levelKills,
+    gameWon,
+    defeatedBossLevels: [...defeatedBossLevels]
+  };
+}
+
+function saveCheckpoint() {
+  checkpoint = createCheckpoint();
+  try {
+    localStorage.setItem(CHECKPOINT_SAVE_KEY, JSON.stringify(checkpoint));
+  } catch (error) {
+    if (!checkpointWarningShown) {
+      checkpointWarningShown = true;
+      showMessage("Progress could not be saved in this browser.");
+    }
+    console.warn("Unable to save level progress.", error);
+  }
+}
+
+function restoreCheckpoint() {
+  const saved = checkpoint || createCheckpoint();
+  mapId = saved.mapId === 1 ? 1 : 0;
+  level = Number.isInteger(saved.level) && saved.level >= 1 && saved.level <= 150
+    ? saved.level : 1;
+  levelKills = 0;
+  gameWon = Boolean(saved.gameWon);
+  defeatedBossLevels = new Set(Array.isArray(saved.defeatedBossLevels)
+    ? saved.defeatedBossLevels.filter((value) => typeof value === "number")
+    : []);
+  player.hp = player.maxHp;
+  player.ammo = weapons[equippedWeapon].magazine;
+  player.maxAmmo = weaponMagazineCapacity(weapons[equippedWeapon]);
+  player.ultCharge = 100;
+  player.reloading = false;
+  player.dashCooldown = 0;
+  player.fireTimer = 0;
+  player.x = WORLD_WIDTH / 2;
+  player.y = mapId === 0 ? 1145 : 770;
+  enemies.length = 0;
+  bullets.length = 0;
+  crates.length = 0;
+  grenades.length = 0;
+  explosions.length = 0;
+  bossActive = false;
+  playerDead = false;
+  deathTimer = 0;
+  setupMap();
+  spawnTimer = 2;
+  crateTimer = 3;
+  keysTeam.forEach((ally, index) => {
+    ally.x = player.x - 30 - index * 24;
+    ally.y = player.y + 30;
+  });
+  stopDeathMusic();
+
+  if (gameWon) {
+    statusMessage = "YOU WIN! You completed both maps!";
+    statusTimer = 1000000;
+    showAnnouncement("YOU WIN", "You completed both maps", 6, "#ffd166");
+    startVictoryMusic();
+    return;
+  }
+
+  const bossLevels = mapId === 0 ? [25, 50, 75, 101] : [125, 150];
+  if (bossLevels.includes(level) && !defeatedBossLevels.has(level)) spawnBoss();
+  else startAmbientMusic();
+}
+
+function loadCheckpoint() {
+  try {
+    const saved = localStorage.getItem(CHECKPOINT_SAVE_KEY);
+    if (!saved) return;
+    const parsed = JSON.parse(saved);
+    if (!parsed || parsed.version !== 1 || !Number.isInteger(parsed.level)) {
+      throw new Error("Unsupported checkpoint data");
+    }
+    checkpoint = parsed;
+    restoreCheckpoint();
+    showAnnouncement("PROGRESS RESTORED", `Level ${level}`, 2.8, "#8be9fd");
+  } catch (error) {
+    localStorage.removeItem(CHECKPOINT_SAVE_KEY);
+    checkpoint = null;
+    showMessage("Saved level progress could not be loaded.");
+    console.warn("Unable to load level progress.", error);
+  }
+}
+
+function beginDeath() {
+  if (playerDead || godMode) return;
+  playerDead = true;
+  deathTimer = 2.6;
+  player.hp = 0;
+  mouse.down = false;
+  Object.keys(keys).forEach((key) => { keys[key] = false; });
+  stopAmbientMusic();
+  stopBossMusic();
+  stopVictoryMusic();
+  showAnnouncement("YOU DIED", "Restarting this level...", 3.2, "#ff5d5d");
+  playGameSound("playerHit");
+  startDeathMusic();
+}
+
+function respawnFromCheckpoint() {
+  stopDeathMusic();
+  restoreCheckpoint();
+  showAnnouncement("LEVEL RESTARTED", `Level ${level}`, 2.2, "#f4ea73");
 }
 
 function damageTaken(amount) {
@@ -1338,6 +1566,7 @@ function resetGame() {
   }
   try {
     localStorage.removeItem(SPECIALTY_SAVE_KEY);
+    localStorage.removeItem(CHECKPOINT_SAVE_KEY);
     window.location.reload();
   } catch (error) {
     console.error("Could not reset saved game progress.", error);
@@ -1979,10 +2208,13 @@ function spawnBoss() {
   bossActive = true;
   playGameSound("bossAlert");
   startBossMusic();
-  showMessage(finalBoss
+  const bossMessage = finalBoss
     ? mapId === 0 ? "FINAL BOSS: The Townbreaker has arrived!" : "FINAL BOSS: The Null King has arrived!"
     : mapId === 1 ? "ASHFANG, the Wastes boss, is hunting you!"
-    : `LEVEL ${level} BOSS! Defeat it to continue.`);
+    : `LEVEL ${level} BOSS! Defeat it to continue.`;
+  showMessage(bossMessage);
+  showAnnouncement(bossName, finalBoss ? "FINAL BOSS" : `LEVEL ${level} BOSS`, 3.6,
+    finalBoss ? "#ffd166" : "#ff5d5d");
 }
 
 function advanceLevel() {
@@ -1999,6 +2231,7 @@ function advanceLevel() {
   showMessage(`${mapId === 0 ? "Town" : "Ashfall"} level ${level}! Enemies are stronger.`);
   const bossLevels = mapId === 0 ? [25, 50, 75, 101] : [125, 150];
   if (bossLevels.includes(level)) spawnBoss();
+  saveCheckpoint();
 }
 
 function unlockAshfallMap() {
@@ -2025,6 +2258,7 @@ function unlockAshfallMap() {
     ally.y = player.y + 30;
   });
   showMessage("ASHFALL WASTES unlocked! New enemies, a new town, and two new bosses await.");
+  saveCheckpoint();
 }
 
 function defeatBoss(index) {
@@ -2043,6 +2277,7 @@ function defeatBoss(index) {
   const masteryLevels = awardCharacterMasteryXP(250);
   specialtyState.upgradePoints++;
   player.ultCharge = 100;
+  defeatedBossLevels.add(level);
   showMessage(`${boss.finalBoss ? "Final boss defeated" : "Boss defeated"}! +$${paidReward}, +250 XP, +1 UP${developmentLevels ? `, development level ${specialtyState.level}` : ""}${masteryLevels ? `, ${characters[selectedCharacter].name} mastery ${specialtyState.mastery[selectedCharacter].level}` : ""}`);
   saveSpecialtyProgress();
   if (boss.finalBoss) {
@@ -2053,8 +2288,11 @@ function defeatBoss(index) {
       playGameSound("victory");
       statusMessage = `ASHFALL SAVED! The Null King fell at level ${level}. You completed both maps!`;
       statusTimer = 1000000;
+      showAnnouncement("YOU WIN", "You completed both maps", 6, "#ffd166");
+      startVictoryMusic();
     }
   }
+  saveCheckpoint();
 }
 
 function buyMedkit() {
@@ -2299,6 +2537,8 @@ let spawnTimer = 2;
 let crateTimer = 3;
 let last = performance.now();
 
+loadCheckpoint();
+
 function loop(now) {
   const dt = shopOpen ? 0 : Math.min((now - last) / 1000, 0.05);
   last = now;
@@ -2307,6 +2547,7 @@ function loop(now) {
   keysKillChantCooldown = Math.max(0, keysKillChantCooldown - dt);
   nukeFlashTimer = Math.max(0, nukeFlashTimer - dt);
   grenadeCooldown = Math.max(0, grenadeCooldown - dt);
+  if (announcement.timer > 0) announcement.timer = Math.max(0, announcement.timer - dt);
   Object.keys(abilityCooldowns).forEach((id) => {
     abilityCooldowns[id] = Math.max(0, abilityCooldowns[id] - dt);
   });
@@ -2323,7 +2564,11 @@ function loop(now) {
     player.hp = Math.min(player.maxHp, player.hp + 2.5 * getHealingMultiplier() * dt);
   }
 
-  let dx = 0, dy = 0;
+  if (playerDead) {
+    deathTimer -= dt;
+    if (deathTimer <= 0) respawnFromCheckpoint();
+  } else if (!gameWon) {
+    let dx = 0, dy = 0;
   if (keys["w"]) dy -= 1;
   if (keys["s"]) dy += 1;
   if (keys["a"]) dx -= 1;
@@ -2617,8 +2862,11 @@ function loop(now) {
     if (explosions[i].life <= 0) explosions.splice(i, 1);
   }
 
-  if (bossActive) startBossMusic();
-  else stopBossMusic();
+    if (player.hp <= 0 && !godMode) beginDeath();
+  }
+
+  if (bossActive && !playerDead && !gameWon) startBossMusic();
+  else if (!playerDead && !gameWon) stopBossMusic();
 
   const camera = cameraPosition();
   ctx.fillStyle = "#527b43";
@@ -2784,6 +3032,26 @@ function loop(now) {
   if (nukeFlashTimer > 0) {
     ctx.fillStyle = `rgba(255,255,255,${Math.min(0.94, nukeFlashTimer / 0.42)})`;
     ctx.fillRect(0, 0, canvas.width, canvas.height);
+  }
+  if (announcement.timer > 0) {
+    const fadeIn = Math.min(1, (announcement.duration - announcement.timer) / 0.35);
+    const fadeOut = Math.min(1, announcement.timer / 0.7);
+    const alpha = Math.max(0, Math.min(fadeIn, fadeOut));
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = "rgba(0, 0, 0, 0.62)";
+    ctx.fillRect(0, canvas.height / 2 - 86, canvas.width, 172);
+    ctx.fillStyle = announcement.color;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.font = `bold ${Math.min(72, Math.max(38, canvas.width / 18))}px monospace`;
+    ctx.fillText(announcement.text, canvas.width / 2, canvas.height / 2 - 18);
+    if (announcement.subtext) {
+      ctx.fillStyle = "#fff";
+      ctx.font = `bold ${Math.min(24, Math.max(14, canvas.width / 55))}px monospace`;
+      ctx.fillText(announcement.subtext, canvas.width / 2, canvas.height / 2 + 38);
+    }
+    ctx.restore();
   }
   const message = gameWon ? statusMessage : statusTimer > 0
     ? statusMessage
