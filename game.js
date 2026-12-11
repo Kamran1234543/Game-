@@ -13,8 +13,14 @@ let shopOpen = false;
 let gameAudio = null;
 let gameAudioMaster = null;
 let gameNoiseBuffer = null;
+let bossMusicTimer = null;
+let bossMusicGain = null;
+let bossMusicBeat = 0;
 let gameSoundsEnabled = true;
 const gameSoundCooldowns = new Map();
+let playerStepTimer = 0;
+let playerStepIndex = 0;
+let nukeFlashTimer = 0;
 
 function updateSoundToggle() {
   soundToggle.textContent = gameSoundsEnabled ? "Sound: On" : "Sound: Off";
@@ -45,17 +51,69 @@ function initializeGameAudio() {
   }
 }
 
-function playGameSound(name, detail = "") {
+function playBossMusicNote(frequency, duration, volume, waveform = "triangle") {
+  if (!gameAudio || !bossMusicGain || gameAudio.state !== "running") return;
+  const start = gameAudio.currentTime;
+  const oscillator = gameAudio.createOscillator();
+  const envelope = gameAudio.createGain();
+  oscillator.type = waveform;
+  oscillator.frequency.setValueAtTime(frequency, start);
+  envelope.gain.setValueAtTime(0.0001, start);
+  envelope.gain.linearRampToValueAtTime(volume, start + 0.025);
+  envelope.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+  oscillator.connect(envelope);
+  envelope.connect(bossMusicGain);
+  oscillator.start(start);
+  oscillator.stop(start + duration);
+}
+
+function stopBossMusic() {
+  if (bossMusicTimer !== null) {
+    clearInterval(bossMusicTimer);
+    bossMusicTimer = null;
+  }
+  if (bossMusicGain && gameAudio) {
+    bossMusicGain.gain.setTargetAtTime(0, gameAudio.currentTime, 0.08);
+    const oldGain = bossMusicGain;
+    setTimeout(() => oldGain.disconnect(), 600);
+    bossMusicGain = null;
+  }
+}
+
+function startBossMusic() {
+  if (!gameSoundsEnabled || !bossActive || !gameAudio || gameAudio.state !== "running" ||
+      bossMusicTimer !== null) return;
+  bossMusicGain = gameAudio.createGain();
+  bossMusicGain.gain.value = 0.7;
+  bossMusicGain.connect(gameAudioMaster);
+  const melody = [220, 261.63, 293.66, 349.23, 329.63, 293.66, 261.63, 196];
+  bossMusicBeat = 0;
+  const playBeat = () => {
+    if (!gameSoundsEnabled || !bossActive || !gameAudio || gameAudio.state !== "running") {
+      stopBossMusic();
+      return;
+    }
+    const note = melody[bossMusicBeat % melody.length];
+    playBossMusicNote(note, 0.26, 0.23);
+    if (bossMusicBeat % 4 === 0) playBossMusicNote(note / 2, 0.42, 0.25, "sawtooth");
+    bossMusicBeat++;
+  };
+  playBeat();
+  bossMusicTimer = setInterval(playBeat, 320);
+}
+
+function playGameSound(name, detail = "", volumeScale = 1) {
   if (!gameSoundsEnabled || !gameAudio || !gameAudioMaster || gameAudio.state === "closed") return;
   const now = gameAudio.currentTime;
   const cooldown = name === "enemyShot" ? 0.18
     : name === "allyShot" ? 0.12
       : name === "playerHit" ? 0.28
         : name === "bossHit" ? 0.12
+          : name === "enemyAlert" ? 0.65
           : name === "enemyHit" ? 0.04
             : name === "enemyKill" ? 0.05 : 0;
   const lastPlayed = gameSoundCooldowns.get(name) || 0;
-  if (now - lastPlayed < cooldown) return;
+  if (lastPlayed && now - lastPlayed < cooldown) return;
   gameSoundCooldowns.set(name, now);
 
   const tone = (frequency, endFrequency, duration, waveform = "sine", volume = 0.25, delay = 0) => {
@@ -66,7 +124,7 @@ function playGameSound(name, detail = "") {
     oscillator.frequency.setValueAtTime(Math.max(1, frequency), start);
     oscillator.frequency.exponentialRampToValueAtTime(Math.max(1, endFrequency), start + duration);
     envelope.gain.setValueAtTime(0.0001, start);
-    envelope.gain.linearRampToValueAtTime(volume, start + Math.min(0.008, duration / 3));
+    envelope.gain.linearRampToValueAtTime(volume * volumeScale, start + Math.min(0.008, duration / 3));
     envelope.gain.exponentialRampToValueAtTime(0.0001, start + duration);
     oscillator.connect(envelope);
     envelope.connect(gameAudioMaster);
@@ -86,7 +144,7 @@ function playGameSound(name, detail = "") {
     source.buffer = gameNoiseBuffer;
     filter.type = "lowpass";
     filter.frequency.setValueAtTime(cutoff, start);
-    envelope.gain.setValueAtTime(volume, start);
+    envelope.gain.setValueAtTime(volume * volumeScale, start);
     envelope.gain.exponentialRampToValueAtTime(0.0001, start + duration);
     source.connect(filter);
     filter.connect(envelope);
@@ -121,6 +179,20 @@ function playGameSound(name, detail = "") {
   } else if (name === "dash") {
     tone(500, 140, 0.18, "sine", 0.13);
     noise(0.12, 0.08, 1800);
+  } else if (name === "footstep") {
+    const running = detail === "run";
+    tone(playerStepIndex % 2 ? 92 : 108, running ? 62 : 75, running ? 0.065 : 0.085,
+      "triangle", running ? 0.12 : 0.09);
+    noise(running ? 0.055 : 0.07, running ? 0.11 : 0.075, 420);
+  } else if (name === "grenadeThrow") {
+    tone(360, 180, 0.11, "triangle", 0.12);
+    noise(0.09, 0.08, 1300);
+  } else if (name === "grenadeExplosion") {
+    tone(115, 32, 0.38, "sawtooth", 0.24);
+    noise(0.36, 0.24, 850);
+  } else if (name === "enemyAlert") {
+    tone(880, 660, 0.12, "square", 0.2);
+    tone(880, 660, 0.12, "square", 0.2, 0.17);
   } else if (name === "ability") {
     tone(360, 720, 0.16, "triangle", 0.13);
     tone(540, 920, 0.2, "sine", 0.11, 0.1);
@@ -148,6 +220,9 @@ function playGameSound(name, detail = "") {
   } else if (name === "bossAlert") {
     tone(130, 110, 0.55, "sawtooth", 0.16);
     tone(98, 82, 0.7, "sawtooth", 0.13, 0.42);
+  } else if (name === "bossAttack") {
+    tone(82, 38, 0.28, "sawtooth", 0.17);
+    noise(0.22, 0.12, 650);
   } else if (name === "victory") {
     [523, 659, 784, 1047].forEach((frequency, index) =>
       tone(frequency, frequency * 1.04, 0.3, "triangle", 0.14, index * 0.14));
@@ -165,6 +240,7 @@ function toggleGameSound() {
     initializeGameAudio();
   } else if (gameAudioMaster && gameAudio) {
     gameAudioMaster.gain.setTargetAtTime(0, gameAudio.currentTime, 0.02);
+    stopBossMusic();
   }
   if (gameSoundsEnabled && gameAudioMaster && gameAudio) {
     gameAudioMaster.gain.setTargetAtTime(0.22, gameAudio.currentTime, 0.02);
@@ -202,6 +278,7 @@ const ROAD_YS = [385, 755, 1125];
 
 const keys = {};
 const mouse = { x: canvas.width / 2, y: canvas.height / 2, down: false };
+let grenadeCooldown = 0;
 let godMode = false;
 let cash = 0;
 let kills = 0;
@@ -407,6 +484,7 @@ const upgradeLevels = { speed: 0, damage: 0, health: 0, ammo: 0 };
 const bullets = [];
 const enemies = [];
 const crates = [];
+const grenades = [];
 const explosions = [];
 const buildings = [];
 const trees = [];
@@ -611,6 +689,23 @@ function fireWeapon(angle, damage = weapons[equippedWeapon].damage) {
   }
 }
 
+function throwGrenade() {
+  if (grenadeCooldown > 0) {
+    showMessage(`Grenade ready in ${grenadeCooldown.toFixed(1)}s.`);
+    return;
+  }
+  const target = screenToWorld(mouse.x, mouse.y);
+  const angle = Math.atan2(target.y - player.y, target.x - player.x);
+  grenades.push({
+    x: player.x, y: player.y,
+    vx: Math.cos(angle) * 420, vy: Math.sin(angle) * 420,
+    fuse: 0.75, radius: 155, damage: 100
+  });
+  grenadeCooldown = 2.2;
+  playGameSound("grenadeThrow");
+  showMessage("Grenade thrown!");
+}
+
 window.addEventListener("keydown", (e) => {
   if (e.key === "~" || e.key === "`") {
     e.preventDefault();
@@ -630,6 +725,7 @@ window.addEventListener("keydown", (e) => {
     return;
   }
   if (term.style.display === "block" || shopOpen) return;
+  if (e.repeat) return;
 
   keys[e.key.toLowerCase()] = true;
   if (e.code === "Space" && player.dashCooldown <= 0) {
@@ -658,6 +754,7 @@ window.addEventListener("keydown", (e) => {
       });
     }
   }
+  if (e.key.toLowerCase() === "g") throwGrenade();
 });
 
 window.addEventListener("keyup", (e) => { keys[e.key.toLowerCase()] = false; });
@@ -1639,6 +1736,7 @@ function launchNuke() {
   }
   nukeCount--;
   playGameSound("nuke");
+  nukeFlashTimer = 0.42;
   for (let i = enemies.length - 1; i >= 0; i--) {
     const enemy = enemies[i];
     if (enemy.isBoss) {
@@ -1679,9 +1777,10 @@ cmdInput.addEventListener("keydown", (e) => {
   else if (command === "hire" && (parts[1] === "keys" || parts[1] === "key")) hireKeys();
   else if (command === "equip" && parts[1] === "skin") buyItem(parts[2]);
   else if (command === "nuke") launchNuke();
+  else if (command === "grenade") throwGrenade();
   else if (command === "medkit") buyMedkit();
   else if (command === "level" && godMode) advanceLevel();
-  else if (command === "help") showMessage('Commands: store, buy <item>, buy weapon/skin <item>, buy ammo <type>, hire keys, medkit, nuke, upgrade <stat>');
+  else if (command === "help") showMessage('Commands: store, buy <item>, buy weapon/skin <item>, buy ammo <type>, hire keys, grenade (G), medkit, nuke, upgrade <stat>');
   else if (command) showMessage("Unknown command. Type help for commands.");
   cmdInput.value = "";
   term.style.display = "none";
@@ -1749,6 +1848,7 @@ function spawnBoss() {
   });
   bossActive = true;
   playGameSound("bossAlert");
+  startBossMusic();
   showMessage(finalBoss
     ? mapId === 0 ? "FINAL BOSS: The Townbreaker has arrived!" : "FINAL BOSS: The Null King has arrived!"
     : mapId === 1 ? "ASHFANG, the Wastes boss, is hunting you!"
@@ -1776,10 +1876,12 @@ function unlockAshfallMap() {
   level = 102;
   levelKills = 0;
   bossActive = false;
+  stopBossMusic();
   gameWon = false;
   enemies.length = 0;
   bullets.length = 0;
   crates.length = 0;
+  grenades.length = 0;
   explosions.length = 0;
   setupMap();
   player.x = WORLD_WIDTH / 2;
@@ -1801,6 +1903,7 @@ function defeatBoss(index) {
   enemies.splice(index, 1);
   playGameSound("bossDeath");
   bossActive = false;
+  stopBossMusic();
   const reward = (boss.finalBoss ? 25000 : 1000 + level * 50) * getLootMultiplier();
   const paidReward = Math.floor(reward);
   cash += paidReward;
@@ -1938,6 +2041,26 @@ function detonateCrate(crate) {
   }
 }
 
+function detonateGrenade(grenade) {
+  playGameSound("grenadeExplosion");
+  explosions.push({
+    x: grenade.x, y: grenade.y, radius: grenade.radius, life: 0.42, duration: 0.42
+  });
+  const playerDistance = Math.hypot(player.x - grenade.x, player.y - grenade.y);
+  if (playerDistance <= grenade.radius && !godMode) {
+    const damage = damageTaken(grenade.damage * (1 - playerDistance / grenade.radius));
+    player.hp = Math.max(0, player.hp - damage);
+    playGameSound("playerHit");
+  }
+  for (let i = enemies.length - 1; i >= 0; i--) {
+    const enemy = enemies[i];
+    const distance = Math.hypot(enemy.x - grenade.x, enemy.y - grenade.y);
+    if (distance > grenade.radius) continue;
+    enemy.hp -= grenade.damage * (1 - distance / grenade.radius);
+    if (enemy.hp <= 0) killEnemy(i);
+  }
+}
+
 function drawTown() {
   ctx.fillStyle = mapId === 0 ? "#527b43" : "#65544f";
   ctx.fillRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
@@ -2045,6 +2168,8 @@ function loop(now) {
   const dt = shopOpen ? 0 : Math.min((now - last) / 1000, 0.05);
   last = now;
   statusTimer = Math.max(0, statusTimer - dt);
+  nukeFlashTimer = Math.max(0, nukeFlashTimer - dt);
+  grenadeCooldown = Math.max(0, grenadeCooldown - dt);
   Object.keys(abilityCooldowns).forEach((id) => {
     abilityCooldowns[id] = Math.max(0, abilityCooldowns[id] - dt);
   });
@@ -2067,6 +2192,8 @@ function loop(now) {
   if (keys["a"]) dx -= 1;
   if (keys["d"]) dx += 1;
   if (dx || dy) {
+    const previousX = player.x;
+    const previousY = player.y;
     const length = Math.hypot(dx, dy);
     const character = characters[selectedCharacter];
     const outfitSpeed = currentSkin === "furry" ? 1.2 : 1;
@@ -2078,6 +2205,16 @@ function loop(now) {
     const speed = player.speed * Math.min(1.6,
       character.speed * outfitSpeed * abilityState.speedBoost * trainingMultiplier * sprintMultiplier);
     moveActor(player, (dx / length) * speed * dt, (dy / length) * speed * dt);
+    if (player.x !== previousX || player.y !== previousY) {
+      playerStepTimer -= dt;
+      if (playerStepTimer <= 0) {
+        playGameSound("footstep", sprinting ? "run" : "walk");
+        playerStepIndex++;
+        playerStepTimer = sprinting ? 0.29 : 0.43;
+      }
+    }
+  } else {
+    playerStepTimer = 0;
   }
 
   updateKeys(dt);
@@ -2108,6 +2245,27 @@ function loop(now) {
   if (crateTimer <= 0) {
     spawnCrate();
     crateTimer = 8;
+  }
+
+  for (let i = grenades.length - 1; i >= 0; i--) {
+    const grenade = grenades[i];
+    grenade.fuse -= dt;
+    if (grenade.fuse > 0.28) {
+      const nextX = grenade.x + grenade.vx * dt;
+      const nextY = grenade.y + grenade.vy * dt;
+      if (blockedAt(nextX, nextY, 5)) {
+        grenade.vx = 0;
+        grenade.vy = 0;
+        grenade.fuse = Math.min(grenade.fuse, 0.28);
+      } else {
+        grenade.x = nextX;
+        grenade.y = nextY;
+      }
+    }
+    if (grenade.fuse <= 0) {
+      detonateGrenade(grenade);
+      grenades.splice(i, 1);
+    }
   }
 
   for (let i = bullets.length - 1; i >= 0; i--) {
@@ -2175,6 +2333,10 @@ function loop(now) {
       !lineBlocked(enemy.x, enemy.y, player.x, player.y);
 
     if (canSeePlayer) {
+      if (enemy.alertTimer <= 0) {
+        const alertVolume = 0.14 + 0.86 * (1 - Math.min(1, distance / 1000)) ** 2;
+        playGameSound("enemyAlert", "", alertVolume);
+      }
       enemy.angle = toPlayer;
       enemy.targetX = player.x;
       enemy.targetY = player.y;
@@ -2203,7 +2365,7 @@ function loop(now) {
     if (enemy.isBoss) {
       enemy.attackTimer -= dt;
       if (enemy.attackTimer <= 0 && distance < 680) {
-        playGameSound("enemyShot");
+        playGameSound("bossAttack");
         const shotAngle = Math.atan2(player.y - enemy.y, player.x - enemy.x);
         const projectileCount = enemy.finalBoss ? 5 : 3;
         for (let shot = 0; shot < projectileCount; shot++) {
@@ -2269,6 +2431,9 @@ function loop(now) {
     explosions[i].life -= dt;
     if (explosions[i].life <= 0) explosions.splice(i, 1);
   }
+
+  if (bossActive) startBossMusic();
+  else stopBossMusic();
 
   const camera = cameraPosition();
   ctx.fillStyle = "#527b43";
@@ -2394,11 +2559,24 @@ function loop(now) {
     const size = bullet.owner === "enemy" ? 7 : 5;
     ctx.fillRect(bullet.x - size / 2, bullet.y - size / 2, size, size);
   });
+  grenades.forEach((grenade) => {
+    ctx.fillStyle = "#29251e";
+    ctx.beginPath();
+    ctx.arc(grenade.x, grenade.y, 7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "#ffb347";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  });
   ctx.restore();
 
+  if (nukeFlashTimer > 0) {
+    ctx.fillStyle = `rgba(255,255,255,${Math.min(0.94, nukeFlashTimer / 0.42)})`;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+  }
   const message = gameWon ? statusMessage : statusTimer > 0
     ? statusMessage
-    : 'WASD move | Shift sprint | Mouse shoot | Space dash | R reload | E character ability | T specialty ability | Q special | ~ store';
+    : 'WASD move | Shift sprint | Mouse shoot | G grenade | Space dash | R reload | E character ability | T specialty ability | Q special | ~ store';
   const mapName = mapId === 0 ? "Greenvale" : "Ashfall Wastes";
   const activeWeapon = weapons[equippedWeapon];
   const ammoStatus = player.reloading ? "RELOADING..." : `${player.ammo}/${player.maxAmmo} | reserve ${ammoInventory[activeWeapon.ammoType]}`;
