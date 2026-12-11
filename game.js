@@ -1332,6 +1332,19 @@ function closeShop() {
   document.getElementById("shop-open").focus();
 }
 
+function resetGame() {
+  if (!window.confirm("Reset the whole game? This erases saved cash, characters, weapons, upgrades, and map progress.")) {
+    return;
+  }
+  try {
+    localStorage.removeItem(SPECIALTY_SAVE_KEY);
+    window.location.reload();
+  } catch (error) {
+    console.error("Could not reset saved game progress.", error);
+    showMessage("Could not reset saved progress. Check your browser storage settings and try again.");
+  }
+}
+
 function addDevelopmentCard(titleText, descriptionText, action, item, control) {
   const card = document.createElement("article");
   card.className = "shop-card";
@@ -1645,6 +1658,7 @@ document.querySelectorAll(".shop-tab").forEach((tab) => {
 });
 document.getElementById("shop-close").addEventListener("click", closeShop);
 document.getElementById("shop-open").addEventListener("click", showShop);
+document.getElementById("reset-game").addEventListener("click", resetGame);
 shopPanel.addEventListener("click", (event) => {
   if (event.target === shopPanel) closeShop();
 });
