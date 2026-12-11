@@ -1920,13 +1920,13 @@ function spawnEnemy() {
       { name: "Shooter", role: "shooter", weight: 30, hp: 1.05, speed: 0.9, damage: 1, color: "#d56b50" },
       { name: "Runner", role: "runner", weight: 32, hp: 0.82, speed: 1.55, damage: 0.78, color: "#e3a331" },
       { name: "Bomber", role: "bomber", weight: 14, hp: 1.15, speed: 1.12, damage: 1.2, color: "#e95743" },
-      { name: "Knife", role: "knife", weight: 24, hp: 0.92, speed: 1.12, damage: 1.05, color: "#a83b48" }
+      { name: "Assault", role: "knife", weight: 24, hp: 0.92, speed: 1.12, damage: 1.05, color: "#a83b48" }
     ]
     : [
       { name: "Wraith", role: "shooter", weight: 22, hp: 0.9, speed: 1.15, damage: 1, color: "#9b77d1" },
       { name: "Scavenger", role: "runner", weight: 25, hp: 0.75, speed: 1.5, damage: 0.8, color: "#e3a331" },
       { name: "Scrapper", role: "bomber", weight: 16, hp: 1.1, speed: 1.25, damage: 1.2, color: "#e95743" },
-      { name: "Brute", role: "knife", weight: 18, hp: 1.65, speed: 0.8, damage: 1.6, color: "#a83b48" },
+      { name: "Assault Brute", role: "knife", weight: 18, hp: 1.65, speed: 0.8, damage: 1.6, color: "#a83b48" },
       { name: "Raider", role: "shooter", weight: 19, hp: 1.05, speed: 1, damage: 1.15, color: "#d56b50" }
     ];
   const totalWeight = enemyTypes.reduce((total, type) => total + type.weight, 0);
