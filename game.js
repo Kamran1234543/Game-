@@ -242,6 +242,12 @@ function playGameSound(name, detail = "", volumeScale = 1) {
   } else if (name === "enemyAlert") {
     tone(880, 660, 0.12, "square", 0.2);
     tone(880, 660, 0.12, "square", 0.2, 0.17);
+  } else if (name === "enemyBomb") {
+    tone(740, 980, 0.08, "square", 0.15);
+    tone(740, 980, 0.08, "square", 0.15, 0.14);
+  } else if (name === "knifeAttack") {
+    tone(700, 180, 0.12, "sawtooth", 0.1);
+    noise(0.08, 0.07, 1800);
   } else if (name === "ability") {
     tone(360, 720, 0.16, "triangle", 0.13);
     tone(540, 920, 0.2, "sine", 0.11, 0.1);
@@ -1896,21 +1902,34 @@ function spawnEnemy() {
   }
   if (blockedAt(x, y, 16)) return;
   const enemyTypes = mapId === 0
-    ? [{ name: "Ravager", hp: 1, speed: 1, damage: 1, color: "#e04f5f" }]
+    ? [
+      { name: "Shooter", role: "shooter", weight: 30, hp: 1.05, speed: 0.9, damage: 1, color: "#d56b50" },
+      { name: "Runner", role: "runner", weight: 32, hp: 0.82, speed: 1.55, damage: 0.78, color: "#e3a331" },
+      { name: "Bomber", role: "bomber", weight: 14, hp: 1.15, speed: 1.12, damage: 1.2, color: "#e95743" },
+      { name: "Knife", role: "knife", weight: 24, hp: 0.92, speed: 1.12, damage: 1.05, color: "#a83b48" }
+    ]
     : [
-      { name: "Scavenger", hp: 0.75, speed: 1.5, damage: 0.8, color: "#e3a331" },
-      { name: "Brute", hp: 1.65, speed: 0.65, damage: 1.6, color: "#a83b48" },
-      { name: "Wraith", hp: 0.9, speed: 1.15, damage: 1, color: "#9b77d1" }
+      { name: "Wraith", role: "shooter", weight: 22, hp: 0.9, speed: 1.15, damage: 1, color: "#9b77d1" },
+      { name: "Scavenger", role: "runner", weight: 25, hp: 0.75, speed: 1.5, damage: 0.8, color: "#e3a331" },
+      { name: "Scrapper", role: "bomber", weight: 16, hp: 1.1, speed: 1.25, damage: 1.2, color: "#e95743" },
+      { name: "Brute", role: "knife", weight: 18, hp: 1.65, speed: 0.8, damage: 1.6, color: "#a83b48" },
+      { name: "Raider", role: "shooter", weight: 19, hp: 1.05, speed: 1, damage: 1.15, color: "#d56b50" }
     ];
-  const type = enemyTypes[Math.floor(Math.random() * enemyTypes.length)];
+  const totalWeight = enemyTypes.reduce((total, type) => total + type.weight, 0);
+  let typeRoll = Math.random() * totalWeight;
+  const type = enemyTypes.find((candidate) => {
+    typeRoll -= candidate.weight;
+    return typeRoll < 0;
+  }) || enemyTypes[enemyTypes.length - 1];
   const baseHp = Math.ceil((30 + level * 5) * type.hp);
   enemies.push({
     x, y, r: 14, hp: baseHp, maxHp: baseHp,
     speed: (85 + Math.random() * 30 + Math.min(level, 30) * 1.5) * type.speed,
     damage: Math.ceil((25 + Math.min(level, 50)) * type.damage),
-    kind: type.name, color: type.color,
+    kind: type.name, role: type.role, color: type.color,
     attackTimer: 1.5 + Math.random() * 2,
     angle: Math.random() * Math.PI * 2, patrolTimer: 1 + Math.random() * 2,
+    bombFuse: null, knifeSwing: 0,
     alertTimer: 0, targetX: x, targetY: y
   });
 }
@@ -2455,12 +2474,37 @@ function loop(now) {
       enemy.alertTimer = Math.max(0, enemy.alertTimer - dt);
     }
 
+    if (enemy.role === "bomber" && enemy.alertTimer > 0 && distance < 100 &&
+        enemy.bombFuse === null) {
+      enemy.bombFuse = 1.15;
+      playGameSound("enemyBomb");
+    }
+
     let moveAngle;
     let moveSpeed;
-    if (enemy.alertTimer > 0) {
+    if (enemy.role === "bomber" && enemy.bombFuse !== null) {
+      moveAngle = enemy.angle;
+      moveSpeed = 0;
+      enemy.bombFuse -= dt;
+      if (enemy.bombFuse <= 0) {
+        const blastRadius = 135;
+        const blastDistance = Math.hypot(player.x - enemy.x, player.y - enemy.y);
+        if (blastDistance < blastRadius && !godMode) {
+          const damage = enemy.damage * 0.7 * (1 - blastDistance / blastRadius);
+          player.hp = Math.max(0, player.hp - damageTaken(damage));
+          playGameSound("playerHit");
+        }
+        explosions.push({
+          x: enemy.x, y: enemy.y, radius: blastRadius, life: 0.42, duration: 0.42
+        });
+        enemies.splice(i, 1);
+        playGameSound("explosion");
+        continue;
+      }
+    } else if (enemy.alertTimer > 0) {
       moveAngle = Math.atan2(enemy.targetY - enemy.y, enemy.targetX - enemy.x);
       enemy.angle = moveAngle;
-      moveSpeed = enemy.speed * 1.2;
+      moveSpeed = enemy.speed * (enemy.role === "runner" || enemy.role === "bomber" ? 1.5 : 1.2);
     } else {
       enemy.patrolTimer -= dt;
       if (enemy.patrolTimer <= 0) {
@@ -2492,24 +2536,38 @@ function loop(now) {
       }
     }
 
-    if (enemy.kind === "Wraith" && enemy.alertTimer > 0) {
+    if (enemy.role === "shooter" && enemy.alertTimer > 0) {
       enemy.attackTimer -= dt;
-      if (enemy.attackTimer <= 0 && distance < 620 && !lineBlocked(enemy.x, enemy.y, player.x, player.y)) {
+      if (enemy.attackTimer <= 0 && distance < 560 && !lineBlocked(enemy.x, enemy.y, player.x, player.y)) {
         playGameSound("enemyShot");
         const shotAngle = Math.atan2(player.y - enemy.y, player.x - enemy.x);
         bullets.push({
           x: enemy.x, y: enemy.y,
-          vx: Math.cos(shotAngle) * 250, vy: Math.sin(shotAngle) * 250,
-          life: 2.4, damage: Math.ceil(enemy.damage * 0.55), color: "#c199ff", owner: "enemy"
+          vx: Math.cos(shotAngle) * 270, vy: Math.sin(shotAngle) * 270,
+          life: 2.4, damage: Math.ceil(enemy.damage * 0.55),
+          color: enemy.kind === "Wraith" ? "#c199ff" : "#ff9f68", owner: "enemy"
         });
-        enemy.attackTimer = 2.1;
+        enemy.attackTimer = enemy.kind === "Wraith" ? 1.8 : 1.55;
       }
     }
 
-    if (distance < player.r + enemy.r && !godMode) {
+    if (enemy.role === "knife" && enemy.alertTimer > 0) {
+      enemy.attackTimer -= dt;
+      if (distance < 42 && enemy.attackTimer <= 0) {
+        if (!godMode) player.hp = Math.max(0, player.hp - damageTaken(enemy.damage * 1.15));
+        enemy.attackTimer = 0.9;
+        enemy.knifeSwing = 0.16;
+        playGameSound("knifeAttack");
+        playGameSound("playerHit");
+      }
+    }
+
+    if ((enemy.isBoss || enemy.role === "runner") &&
+        distance < player.r + enemy.r && !godMode) {
       player.hp = Math.max(0, player.hp - damageTaken(enemy.damage) * dt);
       playGameSound("playerHit");
     }
+    enemy.knifeSwing = Math.max(0, (enemy.knifeSwing || 0) - dt);
 
     for (let j = bullets.length - 1; j >= 0; j--) {
       const bullet = bullets[j];
@@ -2576,6 +2634,9 @@ function loop(now) {
     ctx.fillRect(enemy.x - enemy.r + 4, enemy.y - enemy.r + 6, enemy.r * 2, enemy.r * 2);
     ctx.fillStyle = enemy.isBoss ? enemy.finalBoss ? "#7a286d" : "#a32d39"
       : enemy.color || (enemy.alertTimer > 0 ? "#ff725e" : "#e04f5f");
+    if (enemy.role === "bomber" && enemy.bombFuse !== null && Math.floor(enemy.bombFuse * 8) % 2 === 0) {
+      ctx.fillStyle = "#fff1a8";
+    }
     ctx.fillRect(enemy.x - enemy.r, enemy.y - enemy.r, enemy.r * 2, enemy.r * 2);
     if (enemy.isBoss) {
       ctx.strokeStyle = enemy.finalBoss ? "#ffd166" : "#ff9f68";
@@ -2589,6 +2650,29 @@ function loop(now) {
       ctx.font = "bold 11px monospace";
       ctx.textAlign = "center";
       ctx.fillText(enemy.kind, enemy.x, enemy.y - enemy.r - 23);
+    } else {
+      ctx.fillStyle = "#fff";
+      ctx.font = "bold 9px monospace";
+      ctx.textAlign = "center";
+      ctx.fillText(enemy.kind, enemy.x, enemy.y - enemy.r - 5);
+      if (enemy.role === "bomber" && enemy.bombFuse !== null) {
+        ctx.beginPath();
+        ctx.arc(enemy.x, enemy.y, 31, 0, Math.PI * 2);
+        ctx.strokeStyle = "rgba(255, 75, 55, 0.9)";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.fillStyle = "#fff";
+        ctx.font = "bold 9px monospace";
+        ctx.fillText(enemy.bombFuse.toFixed(1), enemy.x, enemy.y + enemy.r + 12);
+      }
+      if (enemy.role === "knife" && enemy.knifeSwing > 0) {
+        ctx.beginPath();
+        ctx.moveTo(enemy.x, enemy.y);
+        ctx.lineTo(enemy.x + Math.cos(enemy.angle) * 28, enemy.y + Math.sin(enemy.angle) * 28);
+        ctx.strokeStyle = "#e8f4ff";
+        ctx.lineWidth = 3;
+        ctx.stroke();
+      }
     }
   });
 
