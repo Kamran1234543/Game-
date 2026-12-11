@@ -32,6 +32,9 @@ const gameSoundCooldowns = new Map();
 let playerStepTimer = 0;
 let playerStepIndex = 0;
 let nukeFlashTimer = 0;
+let nukeBlastTimer = 0;
+const NUKE_BLAST_DURATION = 1.5;
+const nukeSequence = { active: false, timer: 0, lastSecond: 0 };
 
 function updateSoundToggle() {
   soundToggle.textContent = gameSoundsEnabled ? "Sound: On" : "Sound: Off";
@@ -363,6 +366,15 @@ function playGameSound(name, detail = "", volumeScale = 1) {
     tone(72, 18, 1.1, "sawtooth", 0.28);
     tone(44, 24, 1.3, "sine", 0.22, 0.08);
     noise(0.95, 0.28, 420, 0.06);
+  } else if (name === "nukeAlarm") {
+    tone(780, 780, 0.12, "square", 0.22);
+    tone(780, 780, 0.12, "square", 0.22, 0.16);
+    tone(620, 620, 0.14, "square", 0.19, 0.34);
+  } else if (name === "nukeBlast") {
+    tone(68, 18, 1.35, "sawtooth", 0.34);
+    tone(42, 24, 1.7, "sine", 0.28, 0.08);
+    noise(1.25, 0.36, 620);
+    noise(0.75, 0.26, 1800, 0.18);
   } else if (name === "purchase" || name === "upgrade") {
     tone(520, 780, 0.1, "triangle", 0.12);
     tone(780, 1040, 0.12, "triangle", 0.12, 0.09);
@@ -2077,9 +2089,26 @@ function launchNuke() {
     showMessage('No nuke in inventory. Type "buy nuke" in the shop.');
     return;
   }
+  if (nukeSequence.active) {
+    showMessage("Nuclear launch sequence already active.");
+    return;
+  }
   nukeCount--;
-  playGameSound("nuke");
-  nukeFlashTimer = 0.42;
+  nukeSequence.active = true;
+  nukeSequence.timer = 5;
+  nukeSequence.lastSecond = 5;
+  saveSpecialtyProgress();
+  showAnnouncement("NUCLEAR LAUNCH", "Evacuate!", 5, "#ff5d5d");
+  playGameSound("nukeAlarm");
+  showMessage("NUKE ARMED: Detonation in 5 seconds.");
+}
+
+function detonateNuke() {
+  nukeSequence.active = false;
+  nukeSequence.timer = 0;
+  playGameSound("nukeBlast");
+  nukeFlashTimer = 1.1;
+  nukeBlastTimer = NUKE_BLAST_DURATION;
   for (let i = enemies.length - 1; i >= 0; i--) {
     const enemy = enemies[i];
     if (enemy.isBoss) {
@@ -2089,7 +2118,19 @@ function launchNuke() {
       killEnemy(i);
     }
   }
-  explosions.push({ x: player.x, y: player.y, radius: 950, life: 1.2, duration: 1.2, nuke: true });
+  explosions.push({ x: player.x, y: player.y, radius: 950, life: 1.6, duration: 1.6, nuke: true });
+  for (let index = 0; index < 10; index++) {
+    const angle = (Math.PI * 2 * index) / 10;
+    const distance = 90 + Math.random() * 500;
+    explosions.push({
+      x: player.x + Math.cos(angle) * distance,
+      y: player.y + Math.sin(angle) * distance,
+      radius: 90 + Math.random() * 180,
+      life: 0.55 + Math.random() * 0.75,
+      duration: 1.3,
+      nuke: true
+    });
+  }
   saveSpecialtyProgress();
   showMessage("NUKE! All regular enemies eliminated; bosses take heavy damage.");
 }
@@ -2546,8 +2587,19 @@ function loop(now) {
   keysSpotChantCooldown = Math.max(0, keysSpotChantCooldown - dt);
   keysKillChantCooldown = Math.max(0, keysKillChantCooldown - dt);
   nukeFlashTimer = Math.max(0, nukeFlashTimer - dt);
+  nukeBlastTimer = Math.max(0, nukeBlastTimer - dt);
   grenadeCooldown = Math.max(0, grenadeCooldown - dt);
   if (announcement.timer > 0) announcement.timer = Math.max(0, announcement.timer - dt);
+  if (nukeSequence.active) {
+    nukeSequence.timer = Math.max(0, nukeSequence.timer - dt);
+    const second = Math.ceil(nukeSequence.timer);
+    if (second !== nukeSequence.lastSecond && second > 0) {
+      nukeSequence.lastSecond = second;
+      playGameSound("nukeAlarm");
+      showMessage(`NUKE DETONATION IN ${second}...`);
+    }
+    if (nukeSequence.timer <= 0) detonateNuke();
+  }
   Object.keys(abilityCooldowns).forEach((id) => {
     abilityCooldowns[id] = Math.max(0, abilityCooldowns[id] - dt);
   });
@@ -3032,6 +3084,38 @@ function loop(now) {
   if (nukeFlashTimer > 0) {
     ctx.fillStyle = `rgba(255,255,255,${Math.min(0.94, nukeFlashTimer / 0.42)})`;
     ctx.fillRect(0, 0, canvas.width, canvas.height);
+  }
+  if (nukeBlastTimer > 0) {
+    const progress = 1 - nukeBlastTimer / NUKE_BLAST_DURATION;
+    const radius = Math.max(canvas.width, canvas.height) * (0.12 + progress * 1.08);
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, 0.72 * (1 - progress));
+    ctx.strokeStyle = "#ffb347";
+    ctx.lineWidth = Math.max(8, 34 * (1 - progress));
+    ctx.beginPath();
+    ctx.arc(canvas.width / 2, canvas.height / 2, radius, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.globalAlpha = Math.max(0, 0.28 * (1 - progress));
+    ctx.fillStyle = "#ff6b00";
+    ctx.beginPath();
+    ctx.arc(canvas.width / 2, canvas.height / 2, radius * 0.72, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+  if (nukeSequence.active) {
+    const seconds = Math.max(1, Math.ceil(nukeSequence.timer));
+    ctx.save();
+    ctx.fillStyle = "rgba(75, 0, 0, 0.45)";
+    ctx.fillRect(0, canvas.height / 2 - 92, canvas.width, 184);
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = seconds <= 2 ? "#fff" : "#ff5d5d";
+    ctx.font = `bold ${Math.min(96, Math.max(58, canvas.width / 12))}px monospace`;
+    ctx.fillText(String(seconds), canvas.width / 2, canvas.height / 2 - 15);
+    ctx.fillStyle = "#ffd166";
+    ctx.font = `bold ${Math.min(26, Math.max(16, canvas.width / 52))}px monospace`;
+    ctx.fillText("NUCLEAR DETONATION", canvas.width / 2, canvas.height / 2 + 48);
+    ctx.restore();
   }
   if (announcement.timer > 0) {
     const fadeIn = Math.min(1, (announcement.duration - announcement.timer) / 0.35);
