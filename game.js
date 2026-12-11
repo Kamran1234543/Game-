@@ -16,6 +16,11 @@ let gameNoiseBuffer = null;
 let bossMusicTimer = null;
 let bossMusicGain = null;
 let bossMusicBeat = 0;
+let ambientMusicTimer = null;
+let ambientMusicGain = null;
+let ambientMusicBeat = 0;
+let keysSpotChantCooldown = 0;
+let keysKillChantCooldown = 0;
 let gameSoundsEnabled = true;
 const gameSoundCooldowns = new Map();
 let playerStepTimer = 0;
@@ -45,14 +50,21 @@ function initializeGameAudio() {
     gameAudioMaster.connect(gameAudio.destination);
   }
   if (gameAudio.state === "suspended") {
-    gameAudio.resume().catch(() => {
+    gameAudio.resume().then(() => {
+      if (bossActive) startBossMusic();
+      else startAmbientMusic();
+    }).catch(() => {
       showMessage("Sound could not start. Try toggling sound again.");
     });
+  } else if (bossActive) {
+    startBossMusic();
+  } else {
+    startAmbientMusic();
   }
 }
 
-function playBossMusicNote(frequency, duration, volume, waveform = "triangle") {
-  if (!gameAudio || !bossMusicGain || gameAudio.state !== "running") return;
+function playMusicNote(gain, frequency, duration, volume, waveform = "triangle") {
+  if (!gameAudio || !gain || gameAudio.state !== "running") return;
   const start = gameAudio.currentTime;
   const oscillator = gameAudio.createOscillator();
   const envelope = gameAudio.createGain();
@@ -62,9 +74,45 @@ function playBossMusicNote(frequency, duration, volume, waveform = "triangle") {
   envelope.gain.linearRampToValueAtTime(volume, start + 0.025);
   envelope.gain.exponentialRampToValueAtTime(0.0001, start + duration);
   oscillator.connect(envelope);
-  envelope.connect(bossMusicGain);
+  envelope.connect(gain);
   oscillator.start(start);
   oscillator.stop(start + duration);
+}
+
+function stopAmbientMusic() {
+  if (ambientMusicTimer !== null) {
+    clearInterval(ambientMusicTimer);
+    ambientMusicTimer = null;
+  }
+  if (ambientMusicGain && gameAudio) {
+    ambientMusicGain.gain.setTargetAtTime(0, gameAudio.currentTime, 0.12);
+    const oldGain = ambientMusicGain;
+    setTimeout(() => oldGain.disconnect(), 700);
+    ambientMusicGain = null;
+  }
+}
+
+function startAmbientMusic() {
+  if (!gameSoundsEnabled || bossActive || !gameAudio || gameAudio.state !== "running" ||
+      ambientMusicTimer !== null) return;
+  stopBossMusic();
+  ambientMusicGain = gameAudio.createGain();
+  ambientMusicGain.gain.value = 0.22;
+  ambientMusicGain.connect(gameAudioMaster);
+  const melody = [261.63, 329.63, 392, 329.63, 293.66, 349.23, 440, 349.23];
+  ambientMusicBeat = 0;
+  const playBeat = () => {
+    if (!gameSoundsEnabled || bossActive || !gameAudio || gameAudio.state !== "running") {
+      stopAmbientMusic();
+      return;
+    }
+    const note = melody[ambientMusicBeat % melody.length];
+    playMusicNote(ambientMusicGain, note, 0.44, 0.07);
+    if (ambientMusicBeat % 4 === 0) playMusicNote(ambientMusicGain, note / 2, 0.7, 0.045, "sine");
+    ambientMusicBeat++;
+  };
+  playBeat();
+  ambientMusicTimer = setInterval(playBeat, 480);
 }
 
 function stopBossMusic() {
@@ -83,6 +131,7 @@ function stopBossMusic() {
 function startBossMusic() {
   if (!gameSoundsEnabled || !bossActive || !gameAudio || gameAudio.state !== "running" ||
       bossMusicTimer !== null) return;
+  stopAmbientMusic();
   bossMusicGain = gameAudio.createGain();
   bossMusicGain.gain.value = 0.7;
   bossMusicGain.connect(gameAudioMaster);
@@ -94,8 +143,8 @@ function startBossMusic() {
       return;
     }
     const note = melody[bossMusicBeat % melody.length];
-    playBossMusicNote(note, 0.26, 0.23);
-    if (bossMusicBeat % 4 === 0) playBossMusicNote(note / 2, 0.42, 0.25, "sawtooth");
+    playMusicNote(bossMusicGain, note, 0.26, 0.23);
+    if (bossMusicBeat % 4 === 0) playMusicNote(bossMusicGain, note / 2, 0.42, 0.25, "sawtooth");
     bossMusicBeat++;
   };
   playBeat();
@@ -213,6 +262,14 @@ function playGameSound(name, detail = "", volumeScale = 1) {
   } else if (name === "purchase" || name === "upgrade") {
     tone(520, 780, 0.1, "triangle", 0.12);
     tone(780, 1040, 0.12, "triangle", 0.12, 0.09);
+  } else if (name === "purchaseFail") {
+    tone(240, 165, 0.16, "square", 0.15);
+    tone(180, 125, 0.18, "square", 0.11, 0.12);
+  } else if (name === "keysWar") {
+    tone(96, 58, 0.16, "sine", 0.16);
+    noise(0.1, 0.11, 360);
+    tone(78, 48, 0.17, "sine", 0.14, 0.2);
+    noise(0.11, 0.09, 320, 0.2);
   } else if (name === "levelUp") {
     tone(440, 660, 0.18, "triangle", 0.14);
     tone(660, 880, 0.2, "triangle", 0.14, 0.13);
@@ -241,10 +298,32 @@ function toggleGameSound() {
   } else if (gameAudioMaster && gameAudio) {
     gameAudioMaster.gain.setTargetAtTime(0, gameAudio.currentTime, 0.02);
     stopBossMusic();
+    stopAmbientMusic();
+    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
   }
   if (gameSoundsEnabled && gameAudioMaster && gameAudio) {
     gameAudioMaster.gain.setTargetAtTime(0.22, gameAudio.currentTime, 0.02);
     playGameSound("ui");
+  }
+}
+
+function chantKeys(reason) {
+  if (!gameSoundsEnabled) return;
+  if (reason === "kill") {
+    if (keysKillChantCooldown > 0) return;
+    keysKillChantCooldown = 1.8;
+  } else {
+    if (keysSpotChantCooldown > 0) return;
+    keysSpotChantCooldown = 5;
+  }
+  playGameSound("keysWar");
+  if ("speechSynthesis" in window) {
+    window.speechSynthesis.cancel();
+    const chant = new SpeechSynthesisUtterance("Keys! Keys! Keys!");
+    chant.rate = 1.05;
+    chant.pitch = reason === "kill" ? 0.8 : 0.95;
+    chant.volume = 0.85;
+    window.speechSynthesis.speak(chant);
   }
 }
 
@@ -1002,6 +1081,7 @@ function buySpecialtyUpgrade(id) {
   if (currentLevel >= 10) return;
   const cost = upgradeCostTable[currentLevel];
   if (cash < cost.cash || specialtyState.upgradePoints < cost.points) {
+    playGameSound("purchaseFail");
     showMessage(`Level ${currentLevel + 1} needs $${cost.cash} and ${cost.points} UP.`);
     return;
   }
@@ -1017,6 +1097,7 @@ function buyAttributeUpgrade(id) {
   const definition = attributeDefinitions[id];
   if (!definition || specialtyState.attributes[id] >= definition.max) return;
   if (cash < definition.cash || specialtyState.upgradePoints < definition.points) {
+    playGameSound("purchaseFail");
     showMessage(`${definition.name} needs $${definition.cash} and ${definition.points} UP.`);
     return;
   }
@@ -1034,6 +1115,7 @@ function buyAttributeUpgrade(id) {
 function resetDevelopmentBuild() {
   const resetCost = 1000 + (specialtyState.level - 1) * 300;
   if (cash < resetCost) {
+    playGameSound("purchaseFail");
     showMessage(`Resetting your build costs $${resetCost}.`);
     return;
   }
@@ -1158,6 +1240,7 @@ function buyUpgrade(stat) {
 
   const cost = upgradeCost(stat);
   if (cash < cost) {
+    playGameSound("purchaseFail");
     showMessage(`Not enough cash: ${stat} upgrade costs $${cost}`);
     return;
   }
@@ -1452,7 +1535,7 @@ function shopActionState(action, item) {
     return {
       label: `Unlock level ${rank + 1} — $${cost.cash} + ${cost.points} UP`,
       cost: cost.cash,
-      disabled: cash < cost.cash || specialtyState.upgradePoints < cost.points
+      disabled: false
     };
   }
   if (action === "attribute-upgrade") {
@@ -1461,13 +1544,12 @@ function shopActionState(action, item) {
     return {
       label: `Upgrade — $${definition.cash} + ${definition.points} UP`,
       cost: definition.cash,
-      disabled: rank >= definition.max || cash < definition.cash ||
-        specialtyState.upgradePoints < definition.points
+      disabled: rank >= definition.max
     };
   }
   if (action === "reset-development") {
     const cost = 1000 + (specialtyState.level - 1) * 300;
-    return { label: `Refund build — $${cost}`, cost, disabled: cash < cost };
+    return { label: `Refund build — $${cost}`, cost };
   }
   if (action === "character") {
     const character = characters[item];
@@ -1492,13 +1574,12 @@ function shopActionState(action, item) {
   if (action === "ammo") return { label: `Buy ${ammoCatalog[item].packSize} - $${ammoCatalog[item].cost}`, cost: ammoCatalog[item].cost };
   if (action === "medkit") {
     const fullHealth = player.hp >= player.maxHp;
-    return { label: fullHealth ? "Health Full" : "Heal +40 - $5", cost: 5, disabled: fullHealth };
+    return { label: fullHealth ? "Health Full" : "Heal +40 - $5", cost: 5 };
   }
   if (action === "nuke") return { label: `Buy - $100,000 (${nukeCount} owned)`, cost: 100000 };
   return {
     label: keysTeam.length >= 3 ? "Team Full (3/3)" : `Hire - $300 (${keysTeam.length}/3)`,
-    cost: 300,
-    disabled: keysTeam.length >= 3
+    cost: 300
   };
 }
 
@@ -1509,6 +1590,7 @@ function buyAmmo(ammoType) {
     return;
   }
   if (cash < ammo.cost) {
+    playGameSound("purchaseFail");
     showMessage(`${ammo.name} costs $${ammo.cost}`);
     return;
   }
@@ -1524,6 +1606,7 @@ function buyCharacter(id) {
   if (!character) return;
   if (!character.owned) {
     if (cash < character.cost) {
+      playGameSound("purchaseFail");
       showMessage(`${character.name} costs $${character.cost}.`);
       return;
     }
@@ -1547,7 +1630,7 @@ function updateShopState() {
   shopItems.querySelectorAll(".shop-action").forEach((button) => {
     const state = shopActionState(button.dataset.action, button.dataset.item);
     button.textContent = state.label;
-    button.disabled = Boolean(state.disabled || cash < state.cost);
+    button.disabled = Boolean(state.disabled);
   });
 }
 
@@ -1578,10 +1661,12 @@ shopItems.addEventListener("click", (event) => {
 
 function hireKeys() {
   if (keysTeam.length >= 3) {
+    playGameSound("purchaseFail");
     showMessage("You can hire up to 3 Keys fighters.");
     return;
   }
   if (cash < 300) {
+    playGameSound("purchaseFail");
     showMessage("Hiring a Keys fighter costs $300.");
     return;
   }
@@ -1641,6 +1726,12 @@ function updateKeys(dt) {
         targetDistance = distance;
       }
     });
+    if (target && ally.spottedEnemy !== target) {
+      ally.spottedEnemy = target;
+      chantKeys("spot");
+    } else if (!target) {
+      ally.spottedEnemy = null;
+    }
     if (target && ally.fireTimer <= 0) {
       ally.angle = Math.atan2(target.y - ally.y, target.x - ally.x);
       bullets.push({
@@ -1665,6 +1756,7 @@ function buyItem(item) {
 
   if (item === "nuke") {
     if (cash < 100000) {
+      playGameSound("purchaseFail");
       showMessage("The nuke costs $100,000");
       return;
     }
@@ -1684,6 +1776,7 @@ function buyItem(item) {
       return;
     }
     if (cash < weapon.cost) {
+      playGameSound("purchaseFail");
       showMessage(`${weapon.name} costs $${weapon.cost}`);
       return;
     }
@@ -1706,6 +1799,7 @@ function buyItem(item) {
       return;
     }
     if (cash < skin.cost) {
+      playGameSound("purchaseFail");
       showMessage(`${item} skin costs $${skin.cost}`);
       return;
     }
@@ -1781,7 +1875,10 @@ cmdInput.addEventListener("keydown", (e) => {
   else if (command === "medkit") buyMedkit();
   else if (command === "level" && godMode) advanceLevel();
   else if (command === "help") showMessage('Commands: store, buy <item>, buy weapon/skin <item>, buy ammo <type>, hire keys, grenade (G), medkit, nuke, upgrade <stat>');
-  else if (command) showMessage("Unknown command. Type help for commands.");
+  else if (command) {
+    playGameSound("purchaseFail");
+    showMessage("Unknown command. Type help for commands.");
+  }
   cmdInput.value = "";
   term.style.display = "none";
 });
@@ -1904,6 +2001,7 @@ function defeatBoss(index) {
   playGameSound("bossDeath");
   bossActive = false;
   stopBossMusic();
+  if (gameSoundsEnabled) startAmbientMusic();
   const reward = (boss.finalBoss ? 25000 : 1000 + level * 50) * getLootMultiplier();
   const paidReward = Math.floor(reward);
   cash += paidReward;
@@ -1928,10 +2026,12 @@ function defeatBoss(index) {
 
 function buyMedkit() {
   if (cash < 5) {
+    playGameSound("purchaseFail");
     showMessage("A medkit costs $5");
     return;
   }
   if (player.hp >= player.maxHp) {
+    playGameSound("purchaseFail");
     showMessage("Your health is already full.");
     return;
   }
@@ -1990,15 +2090,17 @@ function lineBlocked(x1, y1, x2, y2) {
   return false;
 }
 
-function killEnemy(index) {
+function killEnemy(index, killer = "player") {
   const enemy = enemies[index];
   if (!enemy) return;
   if (enemy.isBoss) {
+    if (killer === "ally") chantKeys("kill");
     defeatBoss(index);
     return;
   }
   enemies.splice(index, 1);
   playGameSound("enemyKill");
+  if (killer === "ally") chantKeys("kill");
   kills++;
   const baseBounty = 12 + Math.floor(Math.random() * 9) + Math.min(level, 50) * 2;
   const bounty = Math.floor(baseBounty * getLootMultiplier());
@@ -2168,6 +2270,8 @@ function loop(now) {
   const dt = shopOpen ? 0 : Math.min((now - last) / 1000, 0.05);
   last = now;
   statusTimer = Math.max(0, statusTimer - dt);
+  keysSpotChantCooldown = Math.max(0, keysSpotChantCooldown - dt);
+  keysKillChantCooldown = Math.max(0, keysKillChantCooldown - dt);
   nukeFlashTimer = Math.max(0, nukeFlashTimer - dt);
   grenadeCooldown = Math.max(0, grenadeCooldown - dt);
   Object.keys(abilityCooldowns).forEach((id) => {
@@ -2286,12 +2390,18 @@ function loop(now) {
     if (Math.hypot(player.x - crate.x, player.y - crate.y) > player.r + crate.r) continue;
     if (crate.type === "medkit") {
       if (cash < 5) {
-        if (!crate.deniedMessage) showMessage("Medkit crate costs $5. Collect cash first.");
+        if (!crate.deniedMessage) {
+          playGameSound("purchaseFail");
+          showMessage("Medkit crate costs $5. Collect cash first.");
+        }
         crate.deniedMessage = true;
         continue;
       }
       if (player.hp >= player.maxHp) {
-        if (!crate.deniedMessage) showMessage("Medkit crate costs $5; your health is full.");
+        if (!crate.deniedMessage) {
+          playGameSound("purchaseFail");
+          showMessage("Medkit crate costs $5; your health is full.");
+        }
         crate.deniedMessage = true;
         continue;
       }
@@ -2405,12 +2515,15 @@ function loop(now) {
       const bullet = bullets[j];
       if (bullet.owner !== "player" && bullet.owner !== "ally") continue;
       if (Math.hypot(bullet.x - enemy.x, bullet.y - enemy.y) < enemy.r + 4) {
+        const killer = bullet.owner;
         enemy.hp -= bullet.damage;
         bullets.splice(j, 1);
         playGameSound(enemy.isBoss ? "bossHit" : "enemyHit");
         if (enemy.hp <= 0) {
-          if (enemy.isBoss) defeatBoss(i);
-          else killEnemy(i);
+          if (enemy.isBoss) {
+            if (killer === "ally") chantKeys("kill");
+            defeatBoss(i);
+          } else killEnemy(i, killer);
           break;
         }
       }
